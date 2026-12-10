@@ -1,4 +1,4 @@
-name: CI
+name: "CI"
 
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests (Ubuntu 22.04, Python 3.10, Qt offscreen)
+    name: "Tests (Ubuntu 22.04, Python 3.10, Qt offscreen)"
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -27,38 +27,38 @@ jobs:
           python-version: "3.10"
           cache: pip
           cache-dependency-path: requirements.txt
-      - name: Bibliothèques système de Qt (offscreen)
+      - name: "Bibliothèques système de Qt (offscreen)"
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
-      - name: Dépendances Python
+      - name: "Dépendances Python"
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
-      - name: Tests
+      - name: "Tests"
         run: python -m pytest -q tests
 
   driver:
-    name: Pilote SANE isolé (build reproductible)
+    name: "Pilote SANE isolé (build reproductible)"
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Outils de compilation (sans autoconf-archive : les macros sont récupérées par le script)
+      - name: "Outils de compilation (sans autoconf-archive : les macros sont récupérées par le script)"
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q build-essential autoconf automake libtool autopoint gettext pkg-config \
             libusb-1.0-0-dev python3
-      - name: Repère temporel (contrôle d'isolation)
+      - name: "Repère temporel (contrôle d'isolation)"
         run: touch "$RUNNER_TEMP/marker" && sleep 1
-      - name: scripts/build_driver.sh
+      - name: "scripts/build_driver.sh"
         run: scripts/build_driver.sh --work "$RUNNER_TEMP/driver-work" --prefix "$GITHUB_WORKSPACE/prefix"
-      - name: Aucune écriture hors des dossiers choisis
+      - name: "Aucune écriture hors des dossiers choisis"
         run: |
           found="$(sudo find /usr /etc /opt /lib /var/lib/dpkg -xdev -newer "$RUNNER_TEMP/marker" \( -type f -o -type l \) 2>/dev/null || true)"
           if [ -n "$found" ]; then echo "Fichiers système modifiés pendant le build :"; echo "$found"; exit 1; fi
           echo "Isolation vérifiée : rien d'écrit dans /usr /etc /opt /lib /var/lib/dpkg"
-      - name: L'application trouve le préfixe isolé (et pas le SANE du système)
+      - name: "L'application trouve le préfixe isolé (et pas le SANE du système)"
         run: |
           python3 - <<'EOF'
           import json, os, sys
@@ -70,38 +70,38 @@ jobs:
           assert sane.scanimage_path().startswith(str(paths.ROOT / "prefix"))
           print("détection (aucun scanner attendu) :", sane.detect(timeout=60))
           EOF
-      - name: Version et backends chargeables
+      - name: "Version et backends chargeables"
         run: |
           prefix/bin/scanimage --version
           LD_LIBRARY_PATH=prefix/lib:prefix/lib/sane SANE_CONFIG_DIR=prefix/etc/sane.d SANE_DEBUG_DLL=3 \
             prefix/bin/scanimage -L 2>&1 | grep -E "dlopen|version" | head
       - uses: actions/upload-artifact@v4
         with:
-          name: sane-prefix-ubuntu22.04
+          name: "sane-prefix-ubuntu22.04"
           path: prefix/
           retention-days: 14
 
   deb:
-    name: Paquet .deb (artefact de CI, pas de publication)
+    name: "Paquet .deb (artefact de CI, pas de publication)"
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Outils
+      - name: "Outils"
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q build-essential autoconf automake libtool autopoint gettext pkg-config \
             libusb-1.0-0-dev python3 python3-venv dpkg-dev fakeroot
-      - name: Construction du paquet
+      - name: "Construction du paquet"
         run: packaging/build_deb.sh --out "$GITHUB_WORKSPACE/dist"
-      - name: Contrôle du paquet
+      - name: "Contrôle du paquet"
         run: |
           deb="$(ls dist/*.deb)"
           dpkg-deb --info "$deb"
           dpkg-deb --contents "$deb" | awk '{print $6}' | grep -E '^\./(usr|lib|opt/filmscanstudio/(bin|prefix/bin|prefix/etc))' | head -40
           # aucune bibliothèque SANE hors de /opt/filmscanstudio
           ! dpkg-deb --contents "$deb" | awk '{print $6}' | grep -E 'libsane' | grep -v '^\./opt/filmscanstudio/'
-      - name: Installation et démarrage (mode démo, offscreen)
+      - name: "Installation et démarrage (mode démo, offscreen)"
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -116,6 +116,6 @@ jobs:
           test ! -e /opt/filmscanstudio/prefix
       - uses: actions/upload-artifact@v4
         with:
-          name: filmscanstudio-deb-ubuntu22.04
+          name: "filmscanstudio-deb-ubuntu22.04"
           path: dist/*.deb
           retention-days: 30
