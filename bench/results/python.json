@@ -1,0 +1,93 @@
+{
+ "image": "2664x3996x3 uint16",
+ "repeat": 5,
+ "numpy": "2.2.6",
+ "cpu": 4,
+ "stages": {
+  "load_raw (tiff 16 bits)": {
+   "s": 0.0702,
+   "min_s": 0.0622,
+   "peak_mb": 69.1
+  },
+  "estimate_effective_bits": {
+   "s": 0.0432,
+   "min_s": 0.0399,
+   "peak_mb": 8.1
+  },
+  "to_float": {
+   "s": 0.0776,
+   "min_s": 0.0728,
+   "peak_mb": 243.7
+  },
+  "downscale (aperçu 1600)": {
+   "s": 0.0172,
+   "min_s": 0.0148,
+   "peak_mb": 19.5
+  },
+  "detect_frame": {
+   "s": 0.052,
+   "min_s": 0.0514,
+   "peak_mb": 123.7
+  },
+  "detect_film_type": {
+   "s": 0.0937,
+   "min_s": 0.0861,
+   "peak_mb": 122.5
+  },
+  "invert (density)": {
+   "s": 0.8426,
+   "min_s": 0.6843,
+   "peak_mb": 498.8
+  },
+  "invert (levels)": {
+   "s": 0.3811,
+   "min_s": 0.3561,
+   "peak_mb": 243.7
+  },
+  "invert (ratio)": {
+   "s": 0.5899,
+   "min_s": 0.5464,
+   "peak_mb": 377.0
+  },
+  "develop (neutre)": {
+   "s": 0.1528,
+   "min_s": 0.1098,
+   "peak_mb": 243.7
+  },
+  "develop (typique)": {
+   "s": 4.3355,
+   "min_s": 4.2716,
+   "peak_mb": 894.0
+  },
+  "develop (netteté 60)": {
+   "s": 0.2875,
+   "min_s": 0.2713,
+   "peak_mb": 487.3
+  },
+  "histogram": {
+   "s": 0.0383,
+   "min_s": 0.0338,
+   "peak_mb": 10.1
+  },
+  "clip_percent": {
+   "s": 0.3059,
+   "min_s": 0.284,
+   "peak_mb": 50.8
+  },
+  "quantification 16 bits": {
+   "s": 0.1263,
+   "min_s": 0.1252,
+   "peak_mb": 365.5
+  },
+  "render_full (total)": {
+   "s": 5.3239,
+   "min_s": 4.7806,
+   "peak_mb": 946.2
+  },
+  "render_preview (total)": {
+   "s": 0.7979,
+   "min_s": 0.6974,
+   "peak_mb": 243.7
+  }
+ }
+}

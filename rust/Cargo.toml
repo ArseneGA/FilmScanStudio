@@ -1,0 +1,21 @@
+[package]
+name = "filmscan_rs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Accélérations optionnelles du moteur FilmScan Studio (repli Python automatique)"
+publish = false
+
+[lib]
+name = "filmscan_rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module", "abi3-py310"] }
+numpy = "0.22"
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

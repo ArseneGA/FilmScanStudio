@@ -15,3 +15,6 @@ __pycache__/
 env.sh
 validation-out/
 dist/
+target/
+*.so
+.venv/

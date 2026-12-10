@@ -4,6 +4,7 @@ import numpy as np
 import cv2
 from .recipe import Develop
 from .analysis import LUMA
+from . import accel
 
 GAMMA = 2.2
 
@@ -41,6 +42,12 @@ def curve_lut(points, n: int = 16384) -> np.ndarray:
 
 
 def apply_lut(x: np.ndarray, lut: np.ndarray) -> np.ndarray:
+    if accel.enabled():
+        return accel.rs.apply_lut(np.ascontiguousarray(x, dtype=np.float32), np.ascontiguousarray(lut, np.float32))
+    return apply_lut_py(x, lut)
+
+
+def apply_lut_py(x: np.ndarray, lut: np.ndarray) -> np.ndarray:
     n = len(lut) - 1
     return np.interp(np.clip(x, 0, 1) * n, np.arange(n + 1), lut).astype(np.float32)
 
@@ -61,7 +68,59 @@ def develop(pos: np.ndarray, d: Develop, scale: float = 1.0) -> np.ndarray:
 
     `scale` = taille de l'image traitée / taille pleine résolution, pour que les rayons
     (netteté, clarté, ...) donnent le même rendu en aperçu qu'à l'export.
+    Accéléré par Rust si disponible (mêmes étapes, même ordre) ; sinon NumPy.
     """
+    if accel.enabled() and pos.ndim == 3 and pos.shape[2] in (1, 3):
+        return _develop_rs(pos, d, scale)
+    return _develop_py(pos, d, scale)
+
+
+def _tone_params(d: Develop, nc: int):
+    """Paramètres des étapes 1 à 4, calculés exactement comme dans _develop_py."""
+    color = nc == 3
+    gain = None
+    if d.ev or d.temperature or d.tint:
+        gain = np.ones(nc, np.float32) * (2.0 ** d.ev)
+        if color and (d.temperature or d.tint):
+            t, ti = d.temperature / 100.0, d.tint / 100.0
+            wb = np.array([2 ** (0.5 * t), 2 ** (-0.3 * ti), 2 ** (-0.5 * t)], np.float32)
+            wb /= float(wb @ LUMA)
+            gain = gain * wb
+        gain = [float(v) for v in gain.astype(np.float32)]
+    bw = None
+    if d.blacks or d.whites:
+        b = -d.blacks / 100.0 * 0.12
+        w = 1.0 - d.whites / 100.0 * 0.20
+        bw = (b, max(w - b, 0.2))
+    sh = (d.shadows / 100.0 * 0.35, d.highlights / 100.0 * 0.35) if (d.shadows or d.highlights) else None
+    br = d.brightness / 100.0 * 0.25 if d.brightness else None
+    k = (1 + d.contrast / 100.0 * (1.0 if d.contrast > 0 else 0.7)) if d.contrast else None
+    gi = 1.0 / max(d.gamma, 0.05) if d.gamma != 1.0 else None
+    return gain, bw, sh, br, k, gi
+
+
+def _develop_rs(pos: np.ndarray, d: Develop, scale: float) -> np.ndarray:
+    rs = accel.rs
+    x = np.ascontiguousarray(pos, dtype=np.float32)
+    nc = x.shape[2]
+    color = nc == 3
+    p = _tone_params(d, nc)
+    if any(v is not None for v in p):
+        x = rs.develop_tone(x, *p)
+    x = _detail(x, d, scale)                           # flous OpenCV : inchangés
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    lut_l = None if _identity(d.curve_l) else curve_lut(d.curve_l)
+    luts = [None if (not color or _identity(cv)) else curve_lut(cv) for cv in (d.curve_r, d.curve_g, d.curve_b)]
+    sv = ((1 + d.saturation / 100.0), d.vibrance / 100.0) if color and (d.saturation or d.vibrance) else None
+    x = rs.develop_color(x, lut_l, *luts, sv)
+    if color and d.bw_mix is not None:
+        w = np.array(d.bw_mix, np.float32); w = w / max(float(w.sum()), 1e-6)
+        x = np.clip((x @ w)[..., None], 0, 1)
+    return np.clip(x, 0, 1).astype(np.float32, copy=False)
+
+
+def _develop_py(pos: np.ndarray, d: Develop, scale: float = 1.0) -> np.ndarray:
+    """Version NumPy de référence (et repli)."""
     x = pos.astype(np.float32, copy=True)
     nc = x.shape[2]
     color = nc == 3

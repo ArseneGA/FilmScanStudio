@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 from .recipe import Convert
 from .analysis import crop_norm, detect_film_type, LUMA
+from . import accel
 
 EPS = 1e-4
 
@@ -92,19 +93,27 @@ def invert(neg: np.ndarray, c: Convert, film_type: str | None = None, region=Non
         stats.update(lo=lo.tolist(), hi=hi.tolist(), base=base.tolist())
     else:
         g = 2.2 * c.contrast_k
+        gp = g if c.method == "density" else 1.0
         b = np.maximum(base, EPS)
-        e = np.power(b / np.maximum(x, EPS), g if c.method == "density" else 1.0)
         # si une base pipette est plus sombre que certains pixels, e < 1 : conservé (pas d'écrêtage)
-        einner = np.power(b / np.maximum(inner, EPS), g if c.method == "density" else 1.0)
+        einner = np.power(b / np.maximum(inner, EPS), gp)
         if use_lock:
             elo, ehi = lo, hi
         else:
             elo, ehi = _pct(einner, c.clip_lo, c.clip_hi)
             if linked and nc > 1:
                 elo = np.full(nc, elo.min(), np.float32); ehi = np.full(nc, ehi.max(), np.float32)
-        out = (e - elo) / np.maximum(ehi - elo, EPS)
-        if c.method == "density":
-            out = np.power(np.maximum(out, 0), 1 / 2.2)
+        den = np.maximum(ehi - elo, EPS)
+        if accel.enabled():                       # même calcul en une passe (Rust)
+            out = accel.rs.invert_power(np.ascontiguousarray(x, dtype=np.float32),
+                                        [float(v) for v in np.asarray(b, np.float32)], float(gp),
+                                        [float(v) for v in np.asarray(elo, np.float32)],
+                                        [float(v) for v in np.asarray(den, np.float32)], EPS, c.method == "density")
+        else:
+            e = np.power(b / np.maximum(x, EPS), gp)
+            out = (e - elo) / den
+            if c.method == "density":
+                out = np.power(np.maximum(out, 0), 1 / 2.2)
         stats.update(lo=elo.tolist(), hi=ehi.tolist(), base=b.tolist(), method=c.method)
     if ftype == "slide":
         stats.update(lo=lo.tolist(), hi=hi.tolist())

@@ -38,6 +38,37 @@ jobs:
       - name: "Tests"
         run: python -m pytest -q tests
 
+  rust:
+    name: "Accélérations Rust (branche rust-core) : comparaison avec Python"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: "Bibliothèques système de Qt (offscreen)"
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
+      - name: "Python, maturin, module Rust"
+        run: |
+          python -m venv .venv && . .venv/bin/activate
+          pip install --upgrade pip && pip install -r requirements.txt pytest maturin
+          cd rust && maturin develop --release
+          python -c "from filmscan.core import accel; print(accel.status()); assert accel.enabled()"
+      - name: "Tests avec Rust (dont tests/test_accel.py, tolérance documentée)"
+        run: . .venv/bin/activate && python -m pytest -q tests
+      - name: "Tests avec repli Python (FSS_NO_RUST=1)"
+        run: . .venv/bin/activate && FSS_NO_RUST=1 python -m pytest -q tests
+      - name: "Mesures (Python puis Rust)"
+        run: |
+          . .venv/bin/activate
+          FSS_NO_RUST=1 python bench/bench_core.py --repeat 3
+          python bench/bench_core.py --repeat 3
+
   driver:
     name: "Pilote SANE isolé (build reproductible)"
     runs-on: ubuntu-22.04
