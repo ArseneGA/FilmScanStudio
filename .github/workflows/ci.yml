@@ -57,7 +57,7 @@ jobs:
         run: |
           python -m venv .venv && . .venv/bin/activate
           pip install --upgrade pip && pip install -r requirements.txt pytest maturin
-          cd rust && maturin develop --release
+          (cd rust && maturin develop --release)
           python -c "from filmscan.core import accel; print(accel.status()); assert accel.enabled()"
       - name: "Tests avec Rust (dont tests/test_accel.py, tolérance documentée)"
         run: . .venv/bin/activate && python -m pytest -q tests
