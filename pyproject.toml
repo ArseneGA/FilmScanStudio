@@ -1,0 +1,11 @@
+[project]
+name = "filmscanstudio"
+version = "0.1.0"
+description = "Numérisation et développement numérique de négatifs argentiques"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["numpy", "opencv-python-headless", "tifffile", "imagecodecs", "Pillow", "PySide6-Essentials"]
+[project.scripts]
+filmscanstudio = "filmscan.app:main"
+[tool.pytest.ini_options]
+testpaths = ["tests"]

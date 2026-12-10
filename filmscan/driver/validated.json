@@ -1,0 +1,12 @@
+{
+  "detect": {"status": "validated", "note": "scanimage -L, 17:18-17:30 le 10/12/2026"},
+  "options": {"status": "validated", "note": "scanimage --help affiche modes, résolution 100..2820, cadres 1..6"},
+  "holder_info": {"status": "validated", "note": "Holder type: Film holder (35mm), 6 cadres (journal backend)"},
+  "scan_color_8bit": {"status": "validated", "dpi": [600], "frames": [1,2,3,4,5,6], "note": "TIFF 564x850 RGB 8 bits intègres"},
+  "scan_2820dpi": {"status": "failed", "note": "Erreur d'E/S USB, fichier de 0 octet (cadre 3, 17:30)"},
+  "scan_12bit": {"status": "untested", "note": "mode '12bit Color' annoncé par le pilote, jamais testé"},
+  "exposure": {"status": "untested"},
+  "multi_sample": {"status": "untested"},
+  "infrared": {"status": "untested"},
+  "eject": {"status": "unsupported", "note": "aucune commande documentée : non implémenté"}
+}

@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""SCANNER SIMULÉ (mode démo). Génère un négatif synthétique ; ne touche à aucun matériel."""
+import sys, time, os, signal
+args = sys.argv[1:]
+HERE = os.path.dirname(os.path.abspath(__file__))
+if "-L" in args:
+    print("device `demo:simule:000:001' is a SIMULATED Minolta Dimage Scan Dual II (DEMO)"); sys.exit(0)
+if "--help" in args:
+    sys.stderr.write("[avision] attach: Inquiry gives mfg=MINOLTA, model=FS-V1, product revision=DEMO.\n"
+                     "[avision] get_frame_info: [0]  Holder type: Film holder (35mm)\n"
+                     "[avision] get_frame_info: [2]  Frame amount: 6\n[avision] get_frame_info: [1]  Current frame number: 1\n")
+    print(open(os.path.join(HERE, "options_minolta.txt")).read()); sys.exit(0)
+cancelled = []
+signal.signal(signal.SIGINT, lambda *a: cancelled.append(1))
+sys.path.insert(0, os.environ.get("FSS_ROOT", os.path.join(HERE, "..", "..", "..")))
+import numpy as np
+from PIL import Image
+from filmscan import demo
+dpi = int(args[args.index("--resolution") + 1]); frame = int(args[args.index("--frame") + 1])
+mode = args[args.index("--mode") + 1]
+steps = 20
+for i in range(steps + 1):
+    if cancelled:
+        sys.stderr.write("scanimage: received signal 2\nscanimage: trying to stop scanner\n"); sys.exit(1)
+    sys.stderr.write(f"Progress: {i * 100 / steps:.1f}%\r"); sys.stderr.flush(); time.sleep(float(os.environ.get("FAKE_DELAY", "0.08")))
+w = int(36 / 25.4 * dpi); h = int(24 / 25.4 * dpi)
+w, h = min(w, 3000), min(h, 2000)         # la démo reste légère
+color = frame % 2 == 1
+pos = demo.scene(h, w, seed=frame, color=color)
+neg = demo.to_negative(pos, color, seed=frame, bits=16 if "12bit" in mode else 8)
+if neg.dtype == np.uint16:
+    neg = (neg // 16) * 16                 # 12 bits utiles dans un conteneur 16 bits
+import tifffile, io
+buf = io.BytesIO(); tifffile.imwrite(buf, neg, photometric="rgb"); sys.stdout.buffer.write(buf.getvalue())

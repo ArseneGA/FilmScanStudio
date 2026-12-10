@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Lanceur FilmScan Studio : utilise l'environnement Python isolé et le pilote SANE isolé du dossier d'installation.
+HERE="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+export FSS_PREFIX="${FSS_PREFIX:-$HERE/prefix}"
+exec "$HERE/venv/bin/python" -m filmscan "$@"

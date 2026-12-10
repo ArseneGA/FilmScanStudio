@@ -1,0 +1,190 @@
+--- a/backend/avision.c
++++ b/backend/avision.c
+@@ -2518,6 +2518,14 @@
+ #define STD_STATUS_TIMEOUT 10000
+     int retry = 4;
+     int holder_busy_retries = 0;
++
++    /* Minolta: once a transmission failed the scanner needs a power cycle;
++     * do not wait for 30 s timeouts on every following command. */
++    if (av_con->fail_fast && av_con->io_dead) {
++      DBG (1, "avision_cmd: device marked unresponsive after an earlier "
++           "I/O failure - power-cycle the scanner (command skipped)\n");
++      return SANE_STATUS_IO_ERROR;
++    }
+     int write_timeout = STD_TIMEOUT;
+     int read_timeout = STD_TIMEOUT;
+     int status_timeout = STD_STATUS_TIMEOUT;
+@@ -2553,12 +2561,24 @@
+         break;
+     }
+ 
++    if (av_con->fail_fast) {
++      /* normal commands are acknowledged within milliseconds, but the SCAN
++       * command may take far longer at high resolution (positioning) */
++      write_timeout = (m_cmd[0] == AVISION_SCSI_SCAN) ? 60000 : 8000;
++      /* data downloads (gamma table...) are never worth long retries; reads
++       * keep the normal retry budget ("No data arrived" is recoverable) */
++      if (src_size > 0 && retry > 2)
++        retry = 2;
++    }
++
+     DBG (7, "Timeouts: write: %d, read: %d, status: %d\n",
+          write_timeout, read_timeout, status_timeout);
+ 
+ write_usb_cmd:
+     if (--retry == 0) {
+       DBG (1, "Max retry count reached: I/O error\n");
++      if (av_con->fail_fast)
++        av_con->io_dead = SANE_TRUE;
+       return SANE_STATUS_IO_ERROR;
+     }
+ 
+@@ -2578,6 +2598,11 @@
+ 	status = avision_usb_status (av_con, 1, 500);
+ 	if (status != SANE_STATUS_GOOD) {
+ 	  DBG (3, "=== Got error %d trying to read status. ===\n", status);
++	  if (av_con->fail_fast) {
++	    DBG (1, "avision_cmd: Minolta write failed and status unreadable - "
++	         "device unresponsive, power-cycle needed\n");
++	    av_con->io_dead = SANE_TRUE;
++	  }
+ 	  return SANE_STATUS_IO_ERROR;
+ 	}
+ 	else
+@@ -2643,11 +2668,15 @@
+     /* The Scan Dual II may still be busy after a film-holder read.
+      * Only this opt-in command path receives a bounded delay.
+      * Preserve the normal retry budget for other I/O errors. */
+-    if (minolta_holder_retry && status == SANE_STATUS_DEVICE_BUSY &&
+-        holder_busy_retries < 20) {
++    /* Minolta fail-fast devices also report BUSY while the carriage returns
++     * after a scan (release unit): wait up to ~15 s, BUSY is not a failure. */
++    if ((minolta_holder_retry || av_con->fail_fast) &&
++        status == SANE_STATUS_DEVICE_BUSY &&
++        holder_busy_retries < (av_con->fail_fast ? 150 : 20)) {
+       ++holder_busy_retries;
+       ++retry; /* compensate the decrement at write_usb_cmd */
+-      DBG (3, "Minolta film holder busy, retry %d/20\n", holder_busy_retries);
++      DBG (3, "Minolta busy, retry %d/%d\n", holder_busy_retries,
++           av_con->fail_fast ? 150 : 20);
+       usleep (100000);
+       goto write_usb_cmd;
+     }
+@@ -3328,6 +3357,7 @@
+ {
+   SANE_Status status;
+   int try;
++  int cover_open = 0;
+ 
+   for (try = 0; try < 10; ++ try)
+     {
+@@ -3336,6 +3366,17 @@
+ 			    0, 0, 0, 0);
+       sleep ((unsigned int) delay);
+ 
++      /* Minolta: a persistent cover/holder error will not clear by waiting */
++      if (av_con->fail_fast) {
++        if (av_con->io_dead)
++          return SANE_STATUS_IO_ERROR;
++        if (status == SANE_STATUS_COVER_OPEN && ++cover_open >= 3) {
++          DBG (1, "wait_ready: scanner reports cover/holder open (3 times): "
++               "close the front flap, reseat the film holder or power-cycle\n");
++          return SANE_STATUS_COVER_OPEN;
++        }
++      }
++
+       switch (status)
+ 	{
+ 	default:
+@@ -4218,11 +4259,20 @@
+   dev->frame_range.min = 1;
+   dev->frame_range.quant = 1;
+ 
+-  if (result[0] != 0xff)
++  if (result[0] != 0xff && result[2] >= 1)
+     dev->frame_range.max = result[2];
+   else
+     dev->frame_range.max = 1;
+ 
++  /* No holder (0xff) reports a "frame" of 128: keep the value inside the
++   * advertised range so frontends never see an inconsistent option. */
++  if (dev->current_frame < dev->frame_range.min ||
++      dev->current_frame > dev->frame_range.max) {
++    DBG (3, "get_frame_info: frame %d outside 1..%d - using 1\n",
++         dev->current_frame, dev->frame_range.max);
++    dev->current_frame = 1;
++  }
++
+   return SANE_STATUS_GOOD;
+ }
+ 
+@@ -7699,6 +7749,7 @@
+       if (status != SANE_STATUS_GOOD) {
+ 	DBG (1, "reader_process: reserve_unit failed: %s\n",
+ 	     sane_strstatus (status));
++	fclose (fp); /* close the pipe: the frontend must not block forever */
+ 	return status;
+       }
+ 
+@@ -7710,6 +7761,7 @@
+ 	if (status != SANE_STATUS_GOOD) {
+ 	  DBG (1, "reader_process: start_scan failed: %s\n",
+ 	       sane_strstatus (status));
++	  fclose (fp); /* close the pipe: the frontend must not block forever */
+ 	  return status;
+ 	}
+       }
+@@ -7720,6 +7772,7 @@
+ 	if (status != SANE_STATUS_GOOD) {
+ 	  DBG (1, "reader_process: send_acceleration_table failed: %s\n",
+ 	       sane_strstatus (status));
++	  fclose (fp);
+ 	  return status;
+ 	}
+       }
+@@ -8764,6 +8817,10 @@
+   s->av_con.usb_status = dev->connection.usb_status;
+   s->av_con.scsi_fd = -1;
+   s->av_con.usb_dn = -1;
++  s->av_con.io_dead = SANE_FALSE;
++  s->av_con.fail_fast = (dev->hw && dev->connection.connection_type == AV_USB
++                         && dev->hw->usb_vendor == 0x0638
++                         && dev->hw->usb_product == 0x026a);
+ 
+   sanei_thread_initialize (s->reader_pid);
+   s->read_fds = -1;
+@@ -9040,8 +9097,18 @@
+ 
+ 	case OPT_FRAME:
+ 	  status = get_frame_info (s);
++	  if (status == SANE_STATUS_GOOD)
++	    s->val[option].w = dev->current_frame;
++	  else {
++	    /* never fail option reads: report the last known, valid value */
++	    DBG (1, "sane_control_option: frame read failed (%s), "
++	         "returning cached value\n", sane_strstatus (status));
++	    if (s->val[option].w < dev->frame_range.min ||
++	        s->val[option].w > dev->frame_range.max)
++	      s->val[option].w = dev->frame_range.min;
++	  }
+ 	  *(SANE_Word*) val = s->val[option].w;
+-	  return status;
++	  return SANE_STATUS_GOOD;
+ 
+ 	case OPT_POWER_SAVE_TIME:
+ 	  get_power_save_time (s, &(s->val[option].w));
+--- a/backend/avision.h
++++ b/backend/avision.h
+@@ -136,6 +136,11 @@
+     AVISION_USB_BULK_STATUS      /* bulk endp. (USB 2.0 device) status */
+   } usb_status;
+ 
++  /* Minolta DiMAGE Scan Dual II (0638:026a) robustness: short write timeouts
++   * and no endless retries; after a transmission failure the scanner is
++   * unresponsive until power-cycled, so later commands fail immediately. */
++  SANE_Bool fail_fast;
++  SANE_Bool io_dead;
+ } Avision_Connection;
+ 
+ /* structure for ADF offsets in mm */

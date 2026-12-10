@@ -1,0 +1,14 @@
+# pilote compilé, scans, journaux, environnements : jamais publiés
+build/
+prefix/
+src/
+out/
+logs/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tiff
+*.tif
+*.part
+*.sqlite*

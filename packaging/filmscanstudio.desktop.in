@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FilmScan Studio
+GenericName=Numérisation et développement de négatifs
+Comment=Numériser et développer des photographies argentiques (Minolta Scan Dual II)
+Exec=@PREFIX@/bin/filmscanstudio
+Icon=@PREFIX@/filmscan/resources/filmscan.svg
+Terminal=false
+Categories=Graphics;Photography;Scanning;
+Keywords=film;négatif;scanner;argentique;
+StartupWMClass=FilmScanStudio

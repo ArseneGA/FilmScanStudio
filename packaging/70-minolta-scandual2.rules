@@ -1,0 +1,4 @@
+# Accès USB non-root au Minolta DiMAGE Scan Dual II (0638:026a) pour l'utilisateur connecté.
+# Installation (nécessite les droits administrateur, NON exécutée par l'installateur) :
+#   sudo cp packaging/70-minolta-scandual2.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="usb", ATTR{idVendor}=="0638", ATTR{idProduct}=="026a", MODE="0660", TAG+="uaccess"
