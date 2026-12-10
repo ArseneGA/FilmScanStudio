@@ -3,7 +3,10 @@
 On pilote `scanimage` du préfixe isolé : jamais les bibliothèques SANE du système.
 Aucune commande USB brute n'est émise : uniquement des options SANE documentées.
 
-Fonctions validées sur le matériel (voir docs/VALIDATION_MATERIEL.md) :
+Le préfixe est résolu par filmscan.paths (FSS_PREFIX, driver.conf, emplacements connus) ; un
+préfixe système (/usr, /usr/local) est toujours refusé.
+
+Fonctions validées sur le matériel (voir filmscan/driver/validated.json et docs/TECHNIQUE.md) :
   - détection, lecture des options, état du porte-film (journal du backend)
   - numérisation couleur 8 bits à 600 dpi, cadres 1 à 6
 Tout le reste est exposé comme « non validé » tant qu'un test matériel ne l'a pas prouvé.
@@ -14,7 +17,8 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from .. import paths
 
-# Fonctions réellement testées sur le Minolta DiMAGE Scan Dual II (mis à jour par docs/VALIDATION_MATERIEL.md)
+# Fonctions réellement testées sur le Minolta DiMAGE Scan Dual II (mis à jour à la main d'après les
+# rapports de scripts/hardware_validation.sh : docs/validation/<date>/rapport.md)
 VALIDATED_FILE = paths.ROOT / "filmscan" / "driver" / "validated.json"
 
 
@@ -40,6 +44,8 @@ ERROR_MAP = [  # (motif stderr, code, message utilisateur)
      "Erreur de communication USB. Le scanner doit probablement être éteint puis rallumé avant de réessayer."),
     ("device busy", "BUSY", "Le scanner est occupé (initialisation ou retour du chariot). Patientez quelques secondes."),
     ("no such file", "NO_BACKEND", "Backend SANE isolé introuvable (dossier prefix/)."),
+    ("timed out", "TIMEOUT", "Le scanner ne répond pas (délai USB dépassé). Il peut rester muet plusieurs minutes "
+     "après une numérisation : patientez, puis réessayez ; si cela persiste, éteignez-le et rallumez-le."),
     ("operation was cancelled", "CANCELLED", "Numérisation annulée."),
 ]
 
@@ -67,11 +73,37 @@ def sane_env(debug: int = 0) -> dict:
     return env
 
 
+TIMEOUT_MSG = ("Le scanner ne répond pas (délai dépassé). Après une numérisation il peut rester muet de quelques "
+               "secondes à plusieurs minutes : patientez puis cliquez Détecter. Si cela persiste, éteignez-le, "
+               "rallumez-le et attendez la fin du chargement du porte-film.")
+
+
 def scanimage_path() -> str:
-    exe = paths.SANE_PREFIX / "bin" / "scanimage"
+    pre = Path(paths.SANE_PREFIX)
+    if paths.is_system_prefix(pre):
+        raise ScannerError("NO_BACKEND", f"Préfixe refusé ({pre}) : FilmScan Studio n'utilise jamais le SANE du système.")
+    exe = pre / "bin" / "scanimage"
     if not exe.exists():
-        raise ScannerError("NO_BACKEND", "Backend SANE isolé introuvable (prefix/bin/scanimage).")
+        raise ScannerError("NO_BACKEND", "Pilote SANE isolé introuvable. Construisez-le avec scripts/build_driver.sh "
+                                         "ou indiquez son emplacement (FSS_PREFIX ou ~/.config/filmscanstudio/driver.conf).",
+                           str(exe))
     return str(exe)
+
+
+def driver_check(prefix: Path | None = None) -> dict:
+    """État du pilote isolé (diagnostic, script de validation). Ne contacte pas le scanner."""
+    pre = Path(prefix or paths.SANE_PREFIX)
+    conf = pre / "etc" / "sane.d"
+    av = conf / "avision.conf"
+    d = {"prefix": str(pre), "origin": getattr(paths, "SANE_PREFIX_ORIGIN", ""),
+         "system_prefix": paths.is_system_prefix(pre),
+         "scanimage": (pre / "bin" / "scanimage").is_file(),
+         "libsane_avision": (pre / "lib" / "sane" / "libsane-avision.so.1").exists(),
+         "dll_conf": (conf / "dll.conf").is_file(),
+         "usb_id_configured": av.is_file() and any(l.split()[:3] == ["usb", "0x0638", "0x026a"]
+                                                   for l in av.read_text(errors="replace").splitlines())}
+    d["ok"] = d["scanimage"] and d["libsane_avision"] and d["dll_conf"] and d["usb_id_configured"] and not d["system_prefix"]
+    return d
 
 
 class HardwareLock:
@@ -120,7 +152,9 @@ class DeviceInfo:
     model: str = ""
     vendor: str = ""
     firmware: str = ""
-    holder: str = ""               # "Film holder (35mm)" ou vide
+    holder: str = ""               # "Film holder (35mm)", "Empty" (aucun porte-film) ou vide (inconnu)
+    holder_present: bool = False   # vrai seulement si le backend a annoncé un porte-film réel
+    holder_absent: bool = False    # vrai seulement si le backend a annoncé « Empty » (aucun porte-film)
     frame_amount: int = 0
     current_frame: int = 0
     caps: Capabilities = field(default_factory=Capabilities)
@@ -129,10 +163,15 @@ class DeviceInfo:
         return asdict(self)
 
 
+SUPPORTED_BACKENDS = ("avision:", "demo:")    # demo: scanner SIMULÉ du mode démo uniquement
+
+
 def parse_list(text: str) -> list[tuple[str, str]]:
+    """Périphériques annoncés par scanimage -L, limités au backend avision (et au simulateur démo)."""
     out = []
     for m in re.finditer(r"device `([^']+)' is a (.+)", text):
-        out.append((m.group(1), m.group(2).strip()))
+        if m.group(1).startswith(SUPPORTED_BACKENDS):
+            out.append((m.group(1), m.group(2).strip()))
     return out
 
 
@@ -172,6 +211,9 @@ def parse_debug(stderr: str, info: DeviceInfo) -> None:
     holders = re.findall(r"Holder type: (.+)", stderr)
     if holders:
         info.holder = holders[-1].strip()
+    # avision.c : 1=APS, 2=Film holder (35mm), 3=Slide holder, 0xff=Empty, autre=unknown
+    info.holder_present = info.holder not in ("", "Empty", "unknown")
+    info.holder_absent = info.holder == "Empty"
     m = re.findall(r"Frame amount: (\d+)", stderr)
     if m:
         info.frame_amount = int(m[-1])
@@ -185,7 +227,7 @@ def detect(timeout: float = 60.0) -> list[tuple[str, str]]:
     try:
         r = subprocess.run([scanimage_path(), "-L"], env=sane_env(), capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise ScannerError("TIMEOUT", "Délai dépassé pendant la détection du scanner.")
+        raise ScannerError("TIMEOUT", TIMEOUT_MSG, "scanimage -L sans réponse")
     return parse_list(r.stdout)
 
 
@@ -195,7 +237,7 @@ def query(device: str, timeout: float = 90.0) -> DeviceInfo:
         r = subprocess.run([scanimage_path(), "-d", device, "--help"], env=sane_env(debug=5),
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise ScannerError("TIMEOUT", "Délai dépassé en interrogeant le scanner.")
+        raise ScannerError("TIMEOUT", TIMEOUT_MSG, "scanimage --help sans réponse")
     if "All options specific to device" not in r.stdout:
         raise classify_error(r.stderr)
     info = DeviceInfo(name=device)
@@ -284,7 +326,7 @@ def run_scan(req: ScanRequest, on_progress=None, should_cancel=lambda: False, on
         raise ScannerError("CANCELLED", "Numérisation annulée.")
     if cancelled is None:
         part.unlink(missing_ok=True)
-        raise ScannerError("TIMEOUT", "Délai dépassé pendant la numérisation.")
+        raise ScannerError("TIMEOUT", TIMEOUT_MSG, f"numérisation sans fin après {timeout:.0f} s (processus arrêté)")
     if rc != 0 or part.stat().st_size == 0:
         part.unlink(missing_ok=True)
         raise classify_error(err)

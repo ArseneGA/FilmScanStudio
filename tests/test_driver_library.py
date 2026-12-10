@@ -4,20 +4,9 @@ import numpy as np, pytest, tifffile
 from filmscan import paths
 from filmscan.driver import sane
 from filmscan.driver.worker import ScannerClient
+from conftest import assert_tiff_ok
 
 HERE = Path(__file__).parent
-
-
-@pytest.fixture
-def fake_prefix(tmp_path, monkeypatch):
-    pre = tmp_path / "prefix"; (pre / "bin").mkdir(parents=True)
-    shutil.copy(HERE / "fake_scanimage.py", pre / "bin" / "scanimage")
-    shutil.copytree(HERE / "data", pre / "bin" / "data")
-    monkeypatch.setattr(paths, "SANE_PREFIX", pre)
-    monkeypatch.setenv("FSS_PREFIX", str(pre))   # hérité par le processus worker (spawn)
-    monkeypatch.setenv("FSS_DATA", str(tmp_path / "data"))
-    monkeypatch.setattr(paths, "DATA_DIR", tmp_path / "data")
-    return pre
 
 
 def test_parse_real_options():
@@ -42,7 +31,7 @@ def test_error_classification():
     assert sane.classify_error("quelque chose").code == "UNKNOWN"
 
 
-def test_build_cmd_only_documented_options():
+def test_build_cmd_only_documented_options(fake_prefix):
     c = sane.build_cmd(sane.ScanRequest("d", frame=3, dpi=600, exposure=120))
     assert "--exposure" in c and c[c.index("--frame") + 1] == "3"
     assert "--exposure" not in sane.build_cmd(sane.ScanRequest("d"))
@@ -54,6 +43,7 @@ def test_scan_progress_and_file(fake_prefix, tmp_path):
                         on_progress=prog.append)
     a = tifffile.imread(res["path"])
     assert a.shape == (425, 283, 3) and a.dtype == np.uint8
+    assert_tiff_ok(res["path"], width=283, height=425, channels=3, bits=8)
     assert prog and prog[-1] == 1.0 and prog == sorted(prog)
     assert not Path(res["path"] + ".part").exists()
 
@@ -102,6 +92,7 @@ def test_worker_process_end_to_end(fake_prefix, tmp_path, monkeypatch):
         assert info["firmware"] == "1.23" and info["caps"]["dpi_max"] == 2820
         cl.send("scan", 7, sane.ScanRequest(devs[0][0], frame=1, dpi=300, out_path=str(tmp_path / "w.tiff")))
         done = wait("done"); assert done[1] == 7 and Path(done[2]["path"]).exists()
+        assert_tiff_ok(done[2]["path"], width=283, height=425, channels=3, bits=8)
         assert any(e[0] == "progress" for e in got)
         assert cl.alive()
     finally:

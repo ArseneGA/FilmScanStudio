@@ -1,7 +1,7 @@
 # pilote compilé, scans, journaux, environnements : jamais publiés
 build/
 prefix/
-src/
+/src/
 out/
 logs/
 venv/
@@ -13,3 +13,6 @@ __pycache__/
 *.part
 *.sqlite*
 env.sh
+validation-out/
+dist/
+prefix.ancien-*/

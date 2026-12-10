@@ -1,5 +1,5 @@
 """Test d'intégration de l'interface (offscreen) avec le scanner SIMULÉ : aucune pièce de matériel."""
-import os, time
+import json, os, time
 from pathlib import Path
 import numpy as np, pytest, tifffile
 from PySide6.QtWidgets import QApplication
@@ -70,7 +70,10 @@ def test_full_workflow(qapp, win, tmp_path):
     row = w.lib.get_photo(got[0][0])
     assert row["origin"] == "scan" and row["demo"] == 1 and row["frame"] == 2
     a = tifffile.imread(row["raw_path"]); assert a.shape[2] == 3 and row["width"] == a.shape[1]
-    assert not os.access(row["raw_path"], os.W_OK)           # original en lecture seule
+    from conftest import assert_tiff_ok
+    assert_tiff_ok(row["raw_path"], width=row["width"], height=row["height"], channels=3, bits=8)
+    import stat as _st                                       # original en lecture seule
+    assert (Path(row["raw_path"]).stat().st_mode & (_st.S_IWUSR | _st.S_IWGRP | _st.S_IWOTH)) == 0
     # 6. export TIFF 16 bits du lot
     w.set_module("export"); ep = w.exp_panel
     ep.fmt.setCurrentIndex(0); ep.scope.setCurrentIndex(1); ep.dest.setText(str(tmp_path / "out"))
@@ -79,7 +82,14 @@ def test_full_workflow(qapp, win, tmp_path):
     assert ok, ep.msg.text()
     outs = sorted((tmp_path / "out").glob("*.tif")); assert len(outs) == len(w.lib.photos(w.roll_id))
     for o in outs:
-        b = tifffile.imread(o); assert b.dtype == np.uint16 and b.shape[-1] in (3,) or b.ndim == 2
+        b = tifffile.imread(o); assert b.dtype == np.uint16 and (b.ndim == 2 or b.shape[-1] == 3)
+        r = assert_tiff_ok(o, bits=16)
+        src_bits = json.loads(o.with_suffix(".json").read_text())["acquisition"]["effective_bits"]
+        levels = max(c.levels for c in r.channels_stats)
+        if src_bits > 8:
+            assert levels > 256                       # la profondeur de la source est conservée
+        else:
+            assert levels <= 256                      # source 8 bits : aucune profondeur inventée
     # 7. tous les modules se rendent sans exception
     for m in ("library", "develop", "scan", "export"):
         w.set_module(m); qapp.processEvents(); assert not w.grab().isNull()
