@@ -19,13 +19,13 @@
          break;
      }
  
-+    if (av_con->fail_fast) {
-+      /* normal commands are acknowledged within milliseconds, but the SCAN
-+       * command may take far longer at high resolution (positioning) */
-+      write_timeout = (m_cmd[0] == AVISION_SCSI_SCAN) ? 60000 : 8000;
-+      /* data downloads (gamma table...) are never worth long retries; reads
-+       * keep the normal retry budget ("No data arrived" is recoverable) */
-+      if (src_size > 0 && retry > 2)
++    if (av_con->fail_fast && src_size > 0) {
++      /* Data downloads (gamma table...) are accepted within milliseconds. When
++       * the scanner is wedged they must fail quickly instead of blocking 60 s.
++       * All other commands keep the standard timeouts: the scanner may need
++       * well over 8 s to accept READ/SCAN while positioning or scanning. */
++      write_timeout = 8000;
++      if (retry > 2)
 +        retry = 2;
 +    }
 +

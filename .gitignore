@@ -12,3 +12,4 @@ __pycache__/
 *.tif
 *.part
 *.sqlite*
+env.sh
