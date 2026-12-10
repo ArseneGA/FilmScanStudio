@@ -8,7 +8,7 @@ DEST="${HOME}/.local/opt/filmscanstudio-sane"; BIN="${HOME}/.local/bin"; DRY=0
 while [ $# -gt 0 ]; do case "$1" in
   --dest) DEST="$2"; shift 2;; --dry-run) DRY=1; shift;; *) echo "option inconnue: $1"; exit 1;; esac; done
 SRC="$ROOT/prefix"
-[ -f "$SRC/lib/sane/libsane-avision.so.1" ] || { echo "Build absent: $SRC (voir docs/BUILD.md)"; exit 1; }
+[ -f "$SRC/lib/sane/libsane-avision.so.1" ] || { echo "Build absent: $SRC (lancez scripts/build_driver.sh)"; exit 1; }
 run(){ if [ $DRY = 1 ]; then echo "[dry-run] $*"; else eval "$@"; fi; }
 [ -e "$DEST" ] && { echo "Destination déjà présente: $DEST (lancez ./uninstall.sh --dest '$DEST' d'abord)"; exit 1; }
 echo "Installation dans: $DEST   (wrappers dans: $BIN)"
