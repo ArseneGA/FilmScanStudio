@@ -18,9 +18,15 @@ sudo udevadm control --reload && sudo udevadm trigger
 
 (Inutile si le paquet `.deb` est installé : il pose la même règle.)
 
-Le pilote SANE isolé est construit automatiquement au premier lancement (environ 1 minute,
-accès Internet nécessaire, rien n'est écrit hors du dépôt). Pour le construire à l'avance :
-`scripts/build_driver.sh`.
+Le pilote SANE isolé est construit automatiquement s'il manque ou s'il est incomplet (environ
+1 minute, accès Internet nécessaire, rien n'est écrit hors du dépôt ; un ancien `prefix/`
+incomplet est déplacé en `prefix.ancien-<date>`, jamais effacé). Outils nécessaires, une fois :
+
+```bash
+sudo apt install build-essential autoconf automake libtool autopoint gettext pkg-config libusb-1.0-0-dev python3-venv
+```
+
+Pour le construire à l'avance : `scripts/build_driver.sh`.
 
 ## 2. Préparation physique (dans cet ordre)
 

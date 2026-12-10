@@ -17,12 +17,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 cd "$ROOT"
 
-if [ -z "${FSS_PREFIX:-}" ] && [ ! -x "$ROOT/prefix/bin/scanimage" ] \
-   && [ ! -x "$HOME/.local/opt/filmscanstudio-sane/bin/scanimage" ] && [ ! -x /opt/filmscanstudio/sane/bin/scanimage ]; then
-  echo "==> Pilote SANE isolé absent : construction (environ 1 minute, aucune écriture hors du dépôt)"
-  "$ROOT/scripts/build_driver.sh" --prefix "$ROOT/prefix"
-fi
-
 PY=""
 for cand in "$ROOT/venv/bin/python" "$(command -v python3 || true)"; do
   [ -n "$cand" ] && [ -x "$cand" ] && "$cand" -c 'import numpy, tifffile' 2>/dev/null && { PY="$cand"; break; }
@@ -32,6 +26,16 @@ if [ -z "$PY" ]; then
   python3 -m venv "$ROOT/venv"
   "$ROOT/venv/bin/pip" install --quiet numpy tifffile imagecodecs
   PY="$ROOT/venv/bin/python"
+fi
+
+# pilote isolé : construit s'il manque ou s'il est incomplet (un ancien ./prefix est déplacé, jamais effacé)
+if ! "$PY" -c 'import sys; from filmscan.driver import sane; sys.exit(0 if sane.driver_check()["ok"] else 1)' 2>/dev/null; then
+  if [ -n "${FSS_PREFIX:-}" ]; then
+    echo "FSS_PREFIX=$FSS_PREFIX ne contient pas un pilote complet ; corrigez-le ou retirez la variable." >&2
+    exit 2
+  fi
+  echo "==> Pilote SANE isolé absent ou incomplet : construction dans ./prefix (environ 1 minute)"
+  "$ROOT/scripts/build_driver.sh" --prefix "$ROOT/prefix" --replace
 fi
 
 exec "$PY" -m filmscan.validation.hardware "$@"

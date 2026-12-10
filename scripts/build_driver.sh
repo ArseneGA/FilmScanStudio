@@ -3,13 +3,15 @@
 # dans un préfixe ISOLÉ. Aucune écriture hors des dossiers choisis (--work et --prefix / --destdir).
 # Le SANE du système n'est ni lu ni remplacé.
 #
-#   scripts/build_driver.sh [--work DIR] [--prefix DIR] [--destdir DIR] [--jobs N] [--keep-work]
+#   scripts/build_driver.sh [--work DIR] [--prefix DIR] [--destdir DIR] [--jobs N] [--keep-work] [--replace]
 #
 #   --work DIR     dossier de travail (téléchargements, sources, compilation) [build/driver]
 #   --prefix DIR   préfixe d'installation du pilote isolé                     [prefix]
 #                  (c'est le dossier que FilmScan Studio utilise : voir docs/TECHNIQUE.md)
 #   --destdir DIR  installation « mise en scène » (paquet .deb) : les fichiers vont dans
 #                  DIR/<prefix> mais le pilote est compilé pour <prefix> (chemin absolu requis)
+#   --replace      si <prefix> existe sans être un pilote construit par ce script (ex. build
+#                  manuel de la phase 1), il est DÉPLACÉ en <prefix>.ancien-<date> (jamais effacé)
 #
 # Étapes : téléchargement de SANE backends 1.4.0 (gitlab.com/sane-project/backends), contrôle
 # d'intégrité, macros autoconf-archive récupérées dans m4/ (téléchargement épinglé + sha256, ou
@@ -35,7 +37,7 @@ declare -A AA_SHA=(
 PATCHES=(0001-minolta-film-holder-busy-v2.patch 0002-minolta-gamma-4096-interpolation-r009.patch
          0003-minolta-robustness-frame-cover-io.patch)
 
-WORK="$ROOT/build/driver"; PREFIX="$ROOT/prefix"; DESTDIR=""; JOBS="$(nproc 2>/dev/null || echo 2)"; KEEP=0
+WORK="$ROOT/build/driver"; PREFIX="$ROOT/prefix"; DESTDIR=""; JOBS="$(nproc 2>/dev/null || echo 2)"; KEEP=0; REPLACE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --work) WORK="$2"; shift 2;;
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
     --destdir) DESTDIR="$2"; shift 2;;
     --jobs) JOBS="$2"; shift 2;;
     --keep-work) KEEP=1; shift;;
+    --replace) REPLACE=1; shift;;
     -h|--help) sed -n '2,20p' "$0"; exit 0;;
     *) echo "option inconnue : $1" >&2; exit 2;;
   esac
@@ -128,8 +131,16 @@ say "make -j$JOBS"
 (cd "$SRC" && make -j"$JOBS" > "$WORK/make.log" 2>&1) || { grep -E "error|Error" "$WORK/make.log" | tail -30; exit 9; }
 say "make install → $INST"
 if [ -e "$INST" ] && [ -n "$(ls -A "$INST" 2>/dev/null)" ]; then
-  [ -f "$INST/FILMSCAN-DRIVER.txt" ] || { echo "Refus : $INST existe et n'est pas un pilote FilmScan (rien n'est effacé)" >&2; exit 10; }
-  rm -rf "$INST"        # ancien pilote FilmScan : remplacé
+  if [ -f "$INST/FILMSCAN-DRIVER.txt" ]; then
+    rm -rf "$INST"        # pilote construit par ce script : remplacé
+  elif [ "$REPLACE" = 1 ]; then
+    OLD="$INST.ancien-$(date +%Y%m%d-%H%M%S)"
+    mv "$INST" "$OLD"; echo "Ancien préfixe conservé : $OLD"
+  else
+    echo "Refus : $INST existe et n'a pas été construit par ce script (rien n'est effacé)." >&2
+    echo "Relancez avec --replace pour le déplacer de côté, ou choisissez un autre --prefix." >&2
+    exit 10
+  fi
 fi
 (cd "$SRC" && make install ${DESTDIR:+DESTDIR="$DESTDIR"} > "$WORK/install.log" 2>&1) \
   || { tail -40 "$WORK/install.log"; exit 10; }

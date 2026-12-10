@@ -53,7 +53,7 @@ INTERVENTION_IO = ("Éteindre le scanner (interrupteur), attendre 10 secondes, l
 INTERVENTION_COVER = ("Le scanner signale le volet ouvert ou l'absence de porte-film : refermer le volet avant, "
                       "retirer puis réinsérer le porte-film jusqu'à la butée, attendre la fin du chargement. "
                       "Si le message persiste : cycle d'alimentation (éteindre 10 s, rallumer).")
-INTERVENTION_NODEV = ("Scanner non détecté : vérifier l'alimentation (voyant), le câble USB (port direct, sans "
+INTERVENTION_NODEV = ("Scanner non détecté : vérifier qu'il est allumé, le câble USB (port direct, sans "
                       "concentrateur), la règle udev (packaging/70-minolta-scandual2.rules), puis relancer.")
 INTERVENTION_HOLDER = ("Aucun porte-film annoncé : insérer le porte-film 35 mm jusqu'à la butée, refermer le volet, "
                        "attendre la fin du chargement (~1 min), puis relancer.")
@@ -259,7 +259,13 @@ class Runner:
         usb = usb_presence()
         tr.measures["usb_sysfs"] = usb
         self.log(f"présence USB 0638:026a (sysfs) : {usb}")
-        waited = self.wait_ready("détection initiale ; le chargement du porte-film peut durer ~1 min")
+        try:
+            waited = self.wait_ready("détection initiale ; le chargement du porte-film peut durer ~1 min")
+        except Abort as e:
+            tr.verdict, tr.reasons = "FAIL", [e.reason]
+            tr.duration_s = time.time() - t0
+            self.results.append(tr)
+            raise
         tr.measures.update({"device": self.device, "attente_s": round(waited)})
         tr.verdict = "PASS" if self.device and self.device.startswith("avision:") else "FAIL"
         if tr.verdict == "FAIL":

@@ -101,6 +101,7 @@ def test_waits_for_motor_loading_at_start(fake_prefix, tmp_path):
 def test_mute_forever_aborts_with_intervention(fake_prefix, tmp_path):
     code, md, data = run_hv(tmp_path, "--max-wait", "1.5", FAKE_MOTOR_S=1000)
     assert code == 1 and "muet" in data["aborted"]["reason"]
+    assert data["results"][0]["verdict"] == "FAIL"           # la détection apparaît comme un échec mesuré
     assert not scans_called(tmp_path)
 
 
