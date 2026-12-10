@@ -1,8 +1,19 @@
-import os, sys, tempfile
+import os, shutil, sys, tempfile
 from pathlib import Path
 import numpy as np, pytest, tifffile
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# QSettings et caches des tests : jamais dans le vrai dossier personnel
+_SANDBOX = Path(tempfile.mkdtemp(prefix="fss-tests-"))
+os.environ["XDG_CONFIG_HOME"] = str(_SANDBOX / "config")
+os.environ["XDG_CACHE_HOME"] = str(_SANDBOX / "cache")
+
+HERE = Path(__file__).resolve().parent
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "allow_bad_tiff: le test produit volontairement des TIFF invalides")
 
 
 def make_scene(h=240, w=360, seed=1):
@@ -41,3 +52,67 @@ def color_neg8(tmp_path):
     p = tmp_path / "cneg8.tiff"
     tifffile.imwrite(p, u8, photometric="rgb")
     return p, rgb_pos
+
+
+def install_fake_prefix(pre: Path) -> Path:
+    """Préfixe SANE factice : faux scanimage (interpréteur courant) + fichiers attendus du pilote."""
+    (pre / "bin").mkdir(parents=True, exist_ok=True)
+    body = (HERE / "fake_scanimage.py").read_text().split("\n", 1)[1]
+    exe = pre / "bin" / "scanimage"
+    exe.write_text(f"#!{sys.executable}\n" + body); exe.chmod(0o755)
+    shutil.copytree(HERE / "data", pre / "bin" / "data", dirs_exist_ok=True)
+    (pre / "lib" / "sane").mkdir(parents=True, exist_ok=True)
+    (pre / "lib" / "sane" / "libsane-avision.so.1").write_bytes(b"factice")
+    conf = pre / "etc" / "sane.d"; conf.mkdir(parents=True, exist_ok=True)
+    (conf / "dll.conf").write_text("avision\n")
+    (conf / "avision.conf").write_text("usb 0x0638 0x026a\n")
+    return pre
+
+
+@pytest.fixture
+def fake_prefix(tmp_path, monkeypatch):
+    from filmscan import paths
+    pre = install_fake_prefix(tmp_path / "prefix")
+    monkeypatch.setattr(paths, "SANE_PREFIX", pre)
+    monkeypatch.setenv("FSS_PREFIX", str(pre))   # hérité par le processus worker (spawn)
+    monkeypatch.setenv("FSS_DATA", str(tmp_path / "data"))
+    monkeypatch.setattr(paths, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setenv("FAKE_STATE", str(tmp_path / "fake_state"))
+    return pre
+
+
+def assert_tiff_ok(path, width=None, height=None, channels=None, bits=None, min_effective_bits=None):
+    """Vérification réelle d'un TIFF : lecture complète, segments dans le fichier, géométrie, profondeur."""
+    from filmscan.diag import tiffcheck
+    r = tiffcheck.analyze(path)
+    assert r.readable and r.segments_in_file, (path, r.error)
+    assert r.width > 0 and r.height > 0 and r.dtype in ("uint8", "uint16"), r
+    if width is not None:
+        assert r.width == width, (r.width, width)
+    if height is not None:
+        assert r.height == height, (r.height, height)
+    if channels is not None:
+        assert r.channels == channels, (r.channels, channels)
+    if bits is not None:
+        assert r.container_bits == bits, (r.container_bits, bits)
+    if min_effective_bits is not None:
+        assert r.effective_bits >= min_effective_bits, (r.effective_bits, min_effective_bits)
+    return r
+
+
+@pytest.fixture(autouse=True)
+def _every_tiff_is_verified(request, tmp_path):
+    """Après CHAQUE test : tous les TIFF écrits dans son dossier temporaire sont relus et vérifiés."""
+    yield
+    if request.node.get_closest_marker("allow_bad_tiff"):
+        return
+    bad = []
+    for f in list(tmp_path.rglob("*.tif")) + list(tmp_path.rglob("*.tiff")):
+        if f.is_symlink() or "/prefix/" in str(f):
+            continue
+        try:
+            assert_tiff_ok(f)
+        except AssertionError as e:
+            bad.append(f"{f.name}: {e}")
+    assert not bad, "TIFF invalides produits par le test : " + "; ".join(bad)
+    assert not list(tmp_path.rglob("*.part")) and not list(tmp_path.rglob(".*.part.*")), "fichiers temporaires restants"

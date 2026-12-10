@@ -28,12 +28,14 @@ MODES = ["scan", "develop", "library", "export"]
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, lib: Library, demo_mode=False):
+    def __init__(self, lib: Library, demo_mode=False, recovered=False):
         super().__init__()
         self.lib, self.demo_mode = lib, demo_mode
+        self.recovered = recovered          # fermeture inattendue détectée au lancement (app.py)
+        self._closed = False
         self.setWindowTitle("FilmScan Studio" + ("  —  MODE DÉMO" if demo_mode else ""))
         self.resize(1500, 900); self.setMinimumSize(1000, 640); self.setAcceptDrops(True)
-        self.s = Session(lib); self.thumbs = ThumbCache(lib, self.s.pool)
+        self.s = Session(lib); self.thumbs = ThumbCache(lib, self.s.tasks)
         self.ctl = ScanController(lib, demo=demo_mode)
         self.model = PhotoModel(lib, self.thumbs)
         self.roll_id = None
@@ -489,11 +491,15 @@ class MainWindow(QMainWindow):
         if self.recovered:
             self.st_msg.setText("Fermeture inattendue détectée : dernière sauvegarde automatique des réglages restaurée.")
 
-    recovered = False
-
     def close_clean(self):
+        """Fermeture propre (idempotente) : réglages sauvegardés, tâches de fond terminées, worker arrêté."""
+        if self._closed:
+            return
+        self._closed = True
         self.s.flush(); self._save_state()
         QSettings("FilmScanStudio", "app").setValue("geometry", self.saveGeometry())
+        self.exp_panel.shutdown()        # l'export en cours finit sa photo, rien n'est tronqué
+        self.s.shutdown()                # rendus et vignettes : plus aucune émission après la fermeture
         self.ctl.close()
 
     def closeEvent(self, e):

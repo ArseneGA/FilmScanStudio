@@ -2,7 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
-import json, time
+import json, os, time
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -58,14 +58,20 @@ def write_image(path: Path, img: np.ndarray, opt: ExportOptions, note: str = "",
     icc = imageio.srgb_icc() if (opt.embed_icc and not mono) else None
     p = unique_path(path.with_suffix("." + ext))
     desc = f"{SOFTWARE}. {note}" if opt.metadata else ""
-    if ext == "tif":
-        imageio.save_tiff(p, data, bits=bits, icc=icc, compression=opt.compression, description=desc)
-    elif ext == "png":
-        imageio.save_png(p, data, bits=bits, icc=icc)
-    else:
-        if mono:
-            data = np.repeat(data[..., None], 3, axis=2)
-        imageio.save_jpeg(p, data, quality=opt.jpeg_quality, icc=icc)
+    # écriture atomique : fichier temporaire puis renommage (jamais de fichier final tronqué)
+    tmp = p.with_name(f".{p.stem}.part.{ext}")
+    try:
+        if ext == "tif":
+            imageio.save_tiff(tmp, data, bits=bits, icc=icc, compression=opt.compression, description=desc)
+        elif ext == "png":
+            imageio.save_png(tmp, data, bits=bits, icc=icc)
+        else:
+            if mono:
+                data = np.repeat(data[..., None], 3, axis=2)
+            imageio.save_jpeg(tmp, data, quality=opt.jpeg_quality, icc=icc)
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
     return p
 
 

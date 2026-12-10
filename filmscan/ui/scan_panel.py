@@ -14,6 +14,8 @@ from .i18n import tr
 from .widgets import Section
 
 PRESET_DPI = [300, 600, 1200, 2400, 2820]
+NO_HOLDER_MSG = ("Aucun porte-film détecté par le scanner. Insérez le porte-film jusqu'en butée, refermez le volet, "
+                 "attendez la fin du chargement (environ une minute), puis cliquez Détecter.")
 
 
 class ScanController(QObject):
@@ -36,20 +38,26 @@ class ScanController(QObject):
         self.busy_op = None
         self.queue: list[dict] = []; self.cur_job = None; self.job_n = 0
         self.last_error = ""
+        self.needs_power_cycle = False
         self.timer = QTimer(self); self.timer.setInterval(100); self.timer.timeout.connect(self._poll); self.timer.start()
         self.auto = QTimer(self); self.auto.setInterval(10000); self.auto.timeout.connect(self._auto_reconnect); self.auto.start()
         self.log_lines: list[str] = []
         self.validated = sane.load_validated()
 
     # ---------------- commandes
-    def detect(self):
+    def detect(self, manual: bool = True):
         if self.busy_op:
             return
+        if manual:
+            self.needs_power_cycle = False
         self.busy_op = "detect"; self.state = "detection"; self.stateChanged.emit(); self.client.send("detect")
 
     def _auto_reconnect(self):
+        # après une erreur d'E/S, on n'insiste pas (cela bloque le scanner) : reprise manuelle seulement
+        if self.needs_power_cycle:
+            return
         if self.state in ("deconnecte", "erreur") and not self.busy_op and not self.queue and self.client.alive():
-            self.detect()
+            self.detect(manual=False)
 
     def refresh_info(self):
         if self.devices and not self.busy_op:
@@ -64,6 +72,10 @@ class ScanController(QObject):
         if self.busy_op or not self.queue or not self.devices:
             if not self.devices and self.queue:
                 self.message.emit("err", "Aucun scanner connecté."); self.queue.clear()
+            return
+        if self.info and self.info.get("holder_absent"):
+            self.queue.clear(); self.last_error = NO_HOLDER_MSG
+            self.message.emit("err", NO_HOLDER_MSG); self.stateChanged.emit()
             return
         job = self.queue.pop(0); self.job_n += 1; job["id"] = self.job_n
         self.cur_job = job; self.busy_op = "scan"; self.state = "occupe"
@@ -104,8 +116,9 @@ class ScanController(QObject):
                 else:
                     self.state = "erreur" if code in ("NEEDS_REPLUG", "IO_ERROR", "NO_BACKEND", "TIMEOUT") else "pret"
                     if code in ("NEEDS_REPLUG", "IO_ERROR"):
-                        self.devices = []; self.info = None
-                    self.message.emit("err", msg)
+                        self.devices = []; self.info = None; self.needs_power_cycle = True
+                    # détection / interrogation automatiques : message d'état, pas de fenêtre modale
+                    self.message.emit("err" if was == "scan" else "warn", msg)
                 self.queue.clear() if code != "CANCELLED" else None
                 self.cur_job = None; self.progress.emit(-1, ""); self.stateChanged.emit()
 
@@ -157,7 +170,7 @@ class ScanPanel(QWidget):
         self.detail = QLabel(); self.detail.setWordWrap(True); self.detail.setStyleSheet(f"color:{theme.MUTED}"); v.addWidget(self.detail)
         self.hint = QLabel(); self.hint.setWordWrap(True); v.addWidget(self.hint)
         row = QHBoxLayout()
-        self.b_detect = QPushButton(theme.icon("refresh"), " " + tr("Détecter")); self.b_detect.clicked.connect(ctl.detect)
+        self.b_detect = QPushButton(theme.icon("refresh"), " " + tr("Détecter")); self.b_detect.clicked.connect(lambda _c=False: ctl.detect(manual=True))
         self.b_log = QPushButton(tr("Journal de diagnostic")); self.b_log.clicked.connect(lambda: LogDialog(ctl, self).exec())
         row.addWidget(self.b_detect); row.addWidget(self.b_log); v.addLayout(row)
         # ----- cadres
@@ -216,14 +229,16 @@ class ScanPanel(QWidget):
                "erreur": ("● Erreur", theme.ERR)}[st]
         self.status.setText(f'<span style="color:{txt[1]};font-size:14px">{txt[0]}</span>')
         if info:
-            caps = info["caps"]; holder = info.get("holder") or "porte-film non détecté"
+            caps = info["caps"]
+            holder = (info.get("holder") if info.get("holder_present") else
+                      "aucun porte-film" if info.get("holder_absent") else "porte-film : état inconnu")
             self.detail.setText(f"{info.get('model') or ''}\nFirmware {info.get('firmware') or '?'} · {holder}"
                                 f"\nCadres détectés : {info.get('frame_amount') or '?'} · {caps['dpi_min']}–{caps['dpi_max']} dpi")
             self._fill_caps(caps, info)
         else:
             self.detail.setText(c.last_error or "")
         self.hint.setText(self._hint())
-        can = st == "pret" and info is not None
+        can = st == "pret" and info is not None and not info.get("holder_absent")
         for w in (self.b_prev, self.b_scan):
             w.setEnabled(can)
         self.b_cancel.setEnabled(st == "occupe")
@@ -235,8 +250,10 @@ class ScanPanel(QWidget):
             return "Allumez le scanner, branchez l'USB, puis cliquez Détecter. La reconnexion est automatique."
         if c.state == "erreur":
             return c.last_error + " Puis cliquez Détecter."
-        if i and not i.get("holder"):
-            return "Insérez le porte-film jusqu'en butée et refermez le volet."
+        if i and i.get("holder_absent"):
+            return NO_HOLDER_MSG
+        if i and not i.get("holder_present"):
+            return "État du porte-film inconnu : vérifiez qu'il est inséré jusqu'en butée et que le volet est fermé."
         return "" if c.state != "pret" else "Porte-film détecté. Choisissez les cadres puis numérisez."
 
     def _fill_caps(self, caps, info):

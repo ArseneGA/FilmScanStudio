@@ -142,6 +142,8 @@ def test_export_formats_real_files(gray_neg16, tmp_path):
         assert a.dtype == np.uint16 and a.ndim == 2 and a.shape == (src.info.height, src.info.width)
         assert pg.compression.name in ("ADOBE_DEFLATE", "DEFLATE")
     assert len(np.unique(a)) > 1000                        # vraies 16 bits, pas 256 niveaux
+    from conftest import assert_tiff_ok
+    assert_tiff_ok(tif, width=src.info.width, height=src.info.height, channels=1, bits=16, min_effective_bits=12)
     # PNG 16 bits
     p16 = export_photo(photo, r, roll, ExportOptions(fmt="png16"), 2, tmp_path / "o", src)[0]
     b = cv2.imread(str(p16), cv2.IMREAD_UNCHANGED); assert b.dtype == np.uint16

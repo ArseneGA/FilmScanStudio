@@ -4,7 +4,7 @@ import hashlib, json, os, time, traceback
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Qt
+from PySide6.QtCore import QObject, QTimer, Signal, Qt
 from PySide6.QtGui import QImage, QPixmap
 from .. import paths
 from ..core.recipe import Recipe, Develop
@@ -12,6 +12,7 @@ from ..core.pipeline import Source, render
 from ..core.geometry import apply_geometry
 from ..core import analysis, imageio
 from ..library import presets as P
+from .tasks import TaskRunner
 
 
 PIPELINE_VERSION = "2"   # à incrémenter quand le rendu change : invalide les vignettes en cache
@@ -38,22 +39,6 @@ class RenderJob:
     show_clip: bool
 
 
-class _Signals(QObject):
-    done = Signal(object)
-    failed = Signal(str)
-
-
-class _Task(QRunnable):
-    def __init__(self, fn, sig):
-        super().__init__(); self.fn, self.sig = fn, sig
-
-    def run(self):
-        try:
-            self.sig.done.emit(self.fn())
-        except Exception:
-            self.sig.failed.emit(traceback.format_exc())
-
-
 class Session(QObject):
     photoOpened = Signal(int)
     recipeChanged = Signal()
@@ -66,7 +51,7 @@ class Session(QObject):
     def __init__(self, library):
         super().__init__()
         self.lib = library
-        self.pool = QThreadPool(); self.pool.setMaxThreadCount(2)
+        self.tasks = TaskRunner(2)
         self.source: Source | None = None
         self.photo_id: int | None = None
         self.recipe = Recipe()
@@ -97,14 +82,12 @@ class Session(QObject):
         self.recipe = self.lib.get_recipe(pid)
         self.undo.clear(); self.redo.clear(); self.historyChanged.emit()
         self.busy.emit("Chargement…")
-        sig = _Signals()
-        sig.done.connect(lambda s, pid=pid, sig=sig: self._loaded(pid, s, sig))
-        sig.failed.connect(lambda m: self.error.emit("Lecture impossible : " + m.splitlines()[-1]))
         def load():
             return self._sources.get(pid) or Source(row["raw_path"])
-        self.pool.start(_Task(load, sig)); self._keep = getattr(self, "_keep", []) + [sig]
+        self.tasks.submit(load, lambda s, pid=pid: self._loaded(pid, s),
+                          lambda m: self.error.emit("Lecture impossible : " + m.splitlines()[-1]))
 
-    def _loaded(self, pid, src, sig):
+    def _loaded(self, pid, src):
         if pid != self.photo_id:
             return
         self._sources[pid] = src; self.source = src
@@ -152,6 +135,13 @@ class Session(QObject):
         r = Recipe(); r.convert.film_type = keep
         self.set_recipe(r)
 
+    def shutdown(self, timeout_ms: int = 15000) -> bool:
+        """Fermeture : sauvegarde, arrêt des minuteries, fin propre des tâches de fond."""
+        for t in (self.t_save, self.t_refine, self.t_full):
+            t.stop()
+        self._save()
+        return self.tasks.shutdown(timeout_ms)
+
     def _save(self):
         if self.photo_id is not None:
             self.lib.set_recipe(self.photo_id, self.recipe)
@@ -194,9 +184,7 @@ class Session(QObject):
         job = RenderJob(kind, self.gen, self.recipe.copy(), self.photo_id, self.crop_mode,
                         self.compare in ("split", "side"), self.show_clip)
         src = self.source
-        sig = _Signals(); sig.done.connect(self._on_render); sig.failed.connect(lambda m: self.error.emit(m))
-        self._keep = (getattr(self, "_keep", []) + [sig])[-20:]
-        self.pool.start(_Task(lambda: self._do_render(src, job), sig))
+        self.tasks.submit(lambda: self._do_render(src, job), self._on_render, self.error.emit)
         if kind == "full":
             self.busy.emit("Rendu pleine résolution…")
 
@@ -269,8 +257,8 @@ class Session(QObject):
 class ThumbCache(QObject):
     ready = Signal(int)
 
-    def __init__(self, lib, pool: QThreadPool):
-        super().__init__(); self.lib, self.pool = lib, pool
+    def __init__(self, lib, tasks: TaskRunner):
+        super().__init__(); self.lib, self.tasks = lib, tasks
         self.mem: dict[tuple, QPixmap] = {}; self.pending: set = set()
 
     def key(self, row, recipe: Recipe, negative: bool):
@@ -289,7 +277,6 @@ class ThumbCache(QObject):
         return None
 
     def _gen(self, row, recipe, k, f, negative):
-        sig = _Signals()
         def work():
             s = Source(row["raw_path"], preview_side=320)
             if negative:
@@ -300,9 +287,7 @@ class ThumbCache(QObject):
             img = to_qimage(u8.astype(np.float32) / 255.0)
             f.parent.mkdir(parents=True, exist_ok=True); img.save(str(f), "PNG")
             return k
-        sig.done.connect(lambda k, sig=sig: self._finish(k, f)); sig.failed.connect(lambda m, k=k: self.pending.discard(k))
-        self._keep = (getattr(self, "_keep", []) + [sig])[-200:]
-        self.pool.start(_Task(work, sig))
+        self.tasks.submit(work, lambda k, f=f: self._finish(k, f), lambda m, k=k: self.pending.discard(k))
 
     def _finish(self, k, f):
         self.pending.discard(k)

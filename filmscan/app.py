@@ -4,6 +4,23 @@ import argparse, os, sys, time, traceback
 from pathlib import Path
 
 
+def begin_session_flag(data_dir: Path) -> bool:
+    """Pose le témoin d'exécution. Retourne True si le précédent lancement ne s'est pas terminé proprement
+    (témoin resté en place : plantage, arrêt forcé, coupure)."""
+    flag = Path(data_dir) / "running.flag"
+    recovered = flag.exists()
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text(str(os.getpid()))
+    return recovered
+
+
+def end_session_flag(data_dir: Path) -> None:
+    try:
+        (Path(data_dir) / "running.flag").unlink()
+    except FileNotFoundError:
+        pass
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="filmscanstudio")
     ap.add_argument("--demo", action="store_true", help="mode démo : scanner simulé + images synthétiques")
@@ -32,15 +49,13 @@ def main(argv=None):
         sys.stderr.write(msg)
     sys.excepthook = hook
 
-    flag = paths.DATA_DIR / "running.flag"
-    recovered = flag.exists()
-    flag.write_text(str(os.getpid()))
+    recovered = begin_session_flag(paths.DATA_DIR)
     from .library.db import Library
     from .ui.main_window import MainWindow
     db = paths.DATA_DIR / ("library_demo.sqlite" if a.demo else "library.sqlite")
     root = Path(a.library) if a.library else (paths.DATA_DIR / "demo_pellicules" if a.demo else Path.home() / "FilmScanStudio-Pellicules")
     lib = Library(db, root)
-    w = MainWindow(lib, demo_mode=a.demo); w.recovered = recovered
+    w = MainWindow(lib, demo_mode=a.demo, recovered=recovered)
     w.resize(1500, 900); w.show()
     if a.screenshot:
         from PySide6.QtCore import QTimer
@@ -50,8 +65,7 @@ def main(argv=None):
     code = app.exec()
     try: w.close_clean()
     except Exception: pass
-    try: flag.unlink()
-    except FileNotFoundError: pass
+    end_session_flag(paths.DATA_DIR)
     return code
 
 
