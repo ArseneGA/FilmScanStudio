@@ -73,6 +73,65 @@ def sane_env(debug: int = 0) -> dict:
     return env
 
 
+STALL_MSG = ("Le scanner s'est figé en plein transfert. Éteignez-le 10 secondes puis rallumez-le, "
+             "en laissant le porte-film en place.")
+
+
+def stall_after_s() -> float:
+    """Délai sans progression (après le début du transfert) au-delà duquel le scan est déclaré figé.
+    En fonctionnement normal l'écart maximal mesuré entre deux blocs est de 1,6 s (11/12/2026)."""
+    return float(os.environ.get("FSS_STALL_S", "30"))
+
+
+def usb_devnum(vendor: str = "0638", product: str = "026a") -> int | None:
+    """Numéro USB courant du scanner, lu dans sysfs : AUCUNE commande n'est envoyée au périphérique.
+    Il change à chaque rallumage, ce qui permet de détecter un cycle d'alimentation."""
+    try:
+        for d in Path("/sys/bus/usb/devices").iterdir():
+            try:
+                if (d / "idVendor").read_text().strip() == vendor and (d / "idProduct").read_text().strip() == product:
+                    return int((d / "devnum").read_text().strip())
+            except (OSError, ValueError):
+                continue
+    except OSError:
+        pass
+    return None
+
+
+def usb_connected_s(vendor: str = "0638", product: str = "026a") -> float | None:
+    """Secondes écoulées depuis l'allumage (énumération USB) du scanner, lues dans sysfs."""
+    try:
+        for d in Path("/sys/bus/usb/devices").iterdir():
+            try:
+                if (d / "idVendor").read_text().strip() == vendor and (d / "idProduct").read_text().strip() == product:
+                    return int((d / "power" / "connected_duration").read_text().strip()) / 1000.0
+            except (OSError, ValueError):
+                continue
+    except OSError:
+        pass
+    return None
+
+
+def warmup_s() -> float:
+    """Délai minimal entre l'allumage du scanner et la première commande. Interrogé 24 s puis 56 s après
+    l'allumage, le scanner a échoué à s'ouvrir (étalonnage sans données) et s'est bloqué (11/12/2026)."""
+    return float(os.environ.get("FSS_WARMUP_S", "90"))
+
+
+def wait_warmup(on_state=None, should_stop=lambda: False) -> float:
+    """Attend la fin de la mise en route du scanner sans rien lui envoyer. Retourne le temps attendu."""
+    waited = 0.0
+    while not should_stop():
+        up = usb_connected_s()
+        left = warmup_s() - up if up is not None else 0
+        if left <= 0:
+            break
+        if on_state:
+            on_state(f"Scanner allumé depuis {up:.0f} s : attente de sa mise en route ({left:.0f} s)…")
+        step = min(2.0, left); time.sleep(step); waited += step
+    return waited
+
+
 TIMEOUT_MSG = ("Le scanner ne répond pas (délai dépassé). Après une numérisation il peut rester muet de quelques "
                "secondes à plusieurs minutes : patientez puis cliquez Détecter. Si cela persiste, éteignez-le, "
                "rallumez-le et attendez la fin du chargement du porte-film.")
@@ -231,8 +290,10 @@ def detect(timeout: float = 60.0) -> list[tuple[str, str]]:
     return parse_list(r.stdout)
 
 
-def query(device: str, timeout: float = 90.0) -> DeviceInfo:
-    """Ouvre le périphérique (options + état du porte-film). Peut échouer proprement."""
+def query(device: str, timeout: float = 300.0) -> DeviceInfo:
+    """Ouvre le périphérique (options + état du porte-film). Peut échouer proprement.
+    Délai long : juste après l'allumage, l'ouverture fait un étalonnage complet, et un processus tué en
+    cours de commande laisse le scanner bloqué jusqu'à un cycle d'alimentation."""
     try:
         r = subprocess.run([scanimage_path(), "-d", device, "--help"], env=sane_env(debug=5),
                            capture_output=True, text=True, timeout=timeout)
@@ -291,7 +352,9 @@ def run_scan(req: ScanRequest, on_progress=None, should_cancel=lambda: False, on
                                 start_new_session=True)
         fd = proc.stderr.fileno()
         cancelled = False
+        stalled = False
         last_pct = -1.0
+        last_progress_t = time.time()
         while True:
             r, _, _ = select.select([fd], [], [], 0.2)
             eof = False
@@ -302,7 +365,10 @@ def run_scan(req: ScanRequest, on_progress=None, should_cancel=lambda: False, on
                     err_buf += chunk
                     txt = chunk.decode("utf-8", "replace")
                     for m in re.finditer(r"Progress: ([\d.]+)%", txt):
-                        last_pct = float(m.group(1))
+                        pct = float(m.group(1))
+                        if pct > last_pct:
+                            last_progress_t = time.time()
+                        last_pct = pct
                         if on_progress:
                             on_progress(last_pct / 100.0)
                     if on_log:
@@ -319,8 +385,18 @@ def run_scan(req: ScanRequest, on_progress=None, should_cancel=lambda: False, on
                 proc.kill()
             if time.time() - t0 > timeout:
                 proc.kill(); cancelled = None
+            # transfert commencé puis plus aucune progression : le scanner est figé et ne se rétablira pas
+            # sans cycle d'alimentation. Inutile d'attendre les 180 s du pilote ; l'arrêt du processus ne
+            # peut plus rien aggraver.
+            if (not stalled and not cancelled and 0 < last_pct < 99.5
+                    and time.time() - last_progress_t > stall_after_s()):
+                stalled = True
+                proc.kill()
         rc = proc.wait()
     err = err_buf.decode("utf-8", "replace")
+    if stalled:
+        part.unlink(missing_ok=True)
+        raise ScannerError("STALLED", STALL_MSG, f"plus aucune donnée depuis {stall_after_s():.0f} s à {last_pct:.0f} %")
     if cancelled:
         part.unlink(missing_ok=True)
         raise ScannerError("CANCELLED", "Numérisation annulée.")

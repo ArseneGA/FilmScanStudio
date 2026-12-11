@@ -43,6 +43,14 @@ class ScanController(QObject):
         self.auto = QTimer(self); self.auto.setInterval(10000); self.auto.timeout.connect(self._auto_reconnect); self.auto.start()
         self.log_lines: list[str] = []
         self.validated = sane.load_validated()
+        # pause entre deux cadres : enchaîner sans attendre a figé le scanner en plein transfert (11/12/2026)
+        self.pause_timer = QTimer(self); self.pause_timer.setSingleShot(True)
+        self.pause_timer.timeout.connect(self._pause_done)
+        # reprise automatique après un blocage : cadres à refaire + numéro USB au moment de l'erreur
+        self.resume_jobs: list[dict] = []
+        self.resume_devnum = None
+        self.resume_pending = False
+        self.state_note = ""           # précision affichée sous l'état (ex. attente de mise en route)
 
     # ---------------- commandes
     def detect(self, manual: bool = True):
@@ -55,9 +63,29 @@ class ScanController(QObject):
     def _auto_reconnect(self):
         # après une erreur d'E/S, on n'insiste pas (cela bloque le scanner) : reprise manuelle seulement
         if self.needs_power_cycle:
+            self._watch_power_cycle()
             return
         if self.state in ("deconnecte", "erreur") and not self.busy_op and not self.queue and self.client.alive():
             self.detect(manual=False)
+
+    def _watch_power_cycle(self):
+        """Après un blocage : attend que le scanner ait été rallumé, en lisant seulement sysfs (aucune commande
+        n'est envoyée au scanner tant qu'il n'a pas redémarré), puis relance la détection."""
+        if not self.resume_jobs or self.resume_pending or self.busy_op or self.demo:
+            return
+        now = sane.usb_devnum()
+        if now is None or now == self.resume_devnum:
+            return
+        import os
+        delay = int(os.environ.get("FSS_RESUME_DELAY", "20"))
+        self.resume_pending = True
+        self.message.emit("info", f"Scanner rallumé : reprise dans {delay} s…")
+        QTimer.singleShot(delay * 1000, self._resume_detect)
+
+    def _resume_detect(self):
+        self.resume_pending = False
+        if self.resume_jobs and not self.busy_op:
+            self.detect(manual=True)
 
     def refresh_info(self):
         if self.devices and not self.busy_op:
@@ -85,12 +113,51 @@ class ScanController(QObject):
         self.client.send("scan", job["id"], req); self.stateChanged.emit()
         self.progress.emit(0.0, f"Cadre {job['frame']} · {job['dpi']} dpi")
 
+    @staticmethod
+    def frame_pause_s(dpi: int) -> int:
+        """Pause avant le cadre suivant (s). FSS_FRAME_PAUSE la remplace (tests)."""
+        import os
+        if os.environ.get("FSS_FRAME_PAUSE") is not None:
+            return int(os.environ["FSS_FRAME_PAUSE"])
+        return 60 if dpi >= 1200 else 30
+
+    def _pause_then_next(self):
+        nxt = self.queue[0]; s = self.frame_pause_s(nxt["dpi"])
+        if s <= 0:
+            self._next(); return
+        self.busy_op = "pause"; self.state = "occupe"
+        self.progress.emit(0.0, f"Pause de {s} s avant le cadre {nxt['frame']}")
+        self.pause_timer.start(s * 1000); self.stateChanged.emit()
+
+    def _pause_done(self):
+        if self.busy_op == "pause":
+            self.busy_op = None; self.state = "pret"; self.stateChanged.emit(); self._next()
+
     def cancel(self):
-        self.queue.clear(); self.client.cancel()
+        """Annule les cadres en attente. Sur le vrai scanner, la commande en cours n'est JAMAIS interrompue :
+        une commande coupée laisse le scanner bloqué jusqu'à un cycle d'alimentation."""
+        had_queue = bool(self.queue)
+        self.queue.clear(); self.resume_jobs = []
+        if self.busy_op == "pause":
+            self.pause_timer.stop(); self.busy_op = None; self.state = "pret"
+            self.progress.emit(-1, ""); self.message.emit("info", "Numérisation annulée."); self.stateChanged.emit()
+            return
+        if self.demo:
+            self.client.cancel(); return
+        if self.busy_op == "scan":
+            self.message.emit("info", "Annulation demandée : le cadre en cours se termine d'abord "
+                                      "(interrompre une commande bloque le scanner)."
+                                      + (" Les cadres suivants sont annulés." if had_queue else ""))
 
     def _poll(self):
         for ev in self.client.poll():
             k = ev[0]
+            if k in ("devices", "info", "done", "error"):
+                self.state_note = ""
+            if k == "state":
+                if ev[1] != self.state_note:
+                    self.state_note = ev[1]; self.stateChanged.emit()
+                continue
             if k == "log":
                 self.log_lines.append(ev[1]); self.log_lines = self.log_lines[-2000:]; self.log.emit(ev[1])
             elif k == "devices":
@@ -102,21 +169,45 @@ class ScanController(QObject):
                 self.stateChanged.emit()
             elif k == "info":
                 self.busy_op = None; self.info = ev[1]; self.state = "pret"; self.last_error = ""
+                if self.resume_jobs:
+                    if self.info.get("holder_absent"):
+                        self.message.emit("warn", "Scanner prêt mais sans porte-film : insérez-le puis cliquez "
+                                                  "Détecter, la numérisation reprendra.")
+                    else:
+                        jobs, self.resume_jobs = self.resume_jobs, []
+                        self.queue = jobs + self.queue
+                        self.message.emit("ok", "Reprise de la numérisation : cadre(s) "
+                                                + ", ".join(str(j["frame"]) for j in jobs))
                 self.stateChanged.emit(); self._next()
             elif k == "progress":
                 j = self.cur_job
                 self.progress.emit(ev[2], f"Cadre {j['frame']} · {j['dpi']} dpi" if j else "")
             elif k == "done":
-                self.busy_op = None; self.state = "pret"; self._finish(ev[2]); self.stateChanged.emit(); self._next()
+                self.busy_op = None; self.state = "pret"; self._finish(ev[2]); self.stateChanged.emit()
+                if self.queue and not self.demo:
+                    self._pause_then_next()
+                else:
+                    self._next()
             elif k == "error":
                 code, msg, detail = ev[2], ev[3], ev[4]
                 was = self.busy_op; self.busy_op = None; self.last_error = msg
                 if code == "CANCELLED":
                     self.state = "pret"; self.message.emit("info", msg)
                 else:
-                    self.state = "erreur" if code in ("NEEDS_REPLUG", "IO_ERROR", "NO_BACKEND", "TIMEOUT") else "pret"
-                    if code in ("NEEDS_REPLUG", "IO_ERROR"):
+                    self.state = ("erreur" if code in ("NEEDS_REPLUG", "IO_ERROR", "NO_BACKEND", "TIMEOUT", "STALLED")
+                                  else "pret")
+                    if code in ("NEEDS_REPLUG", "IO_ERROR", "STALLED"):
                         self.devices = []; self.info = None; self.needs_power_cycle = True
+                        j = self.cur_job
+                        if was == "scan" and j and j.get("kind") != "preview" and not self.demo:
+                            # cadres à refaire : celui qui a échoué, puis ceux qui attendaient
+                            self.resume_jobs = [j] + list(self.queue)
+                            self.resume_devnum = sane.usb_devnum()
+                            msg = (f"Le scanner s'est figé pendant le cadre {j['frame']}. Éteignez-le 10 secondes "
+                                   "puis rallumez-le, en laissant le porte-film en place : la numérisation "
+                                   "reprendra automatiquement (cadre(s) "
+                                   + ", ".join(str(x["frame"]) for x in self.resume_jobs) + ").")
+                            self.last_error = msg
                     # détection / interrogation automatiques : message d'état, pas de fenêtre modale
                     self.message.emit("err" if was == "scan" else "warn", msg)
                 self.queue.clear() if code != "CANCELLED" else None
@@ -227,7 +318,8 @@ class ScanPanel(QWidget):
         txt = {"deconnecte": ("● Non connecté", theme.MUTED), "detection": ("● Détection…", theme.WARN),
                "pret": ("● Prêt", theme.OK), "occupe": ("● Numérisation en cours", theme.WARN),
                "erreur": ("● Erreur", theme.ERR)}[st]
-        self.status.setText(f'<span style="color:{txt[1]};font-size:14px">{txt[0]}</span>')
+        note = f'<br><span style="color:{theme.MUTED};font-size:11px">{c.state_note}</span>' if c.state_note else ""
+        self.status.setText(f'<span style="color:{txt[1]};font-size:14px">{txt[0]}</span>{note}')
         if info:
             caps = info["caps"]
             holder = (info.get("holder") if info.get("holder_present") else
@@ -279,7 +371,8 @@ class ScanPanel(QWidget):
         except ValueError:
             return
         sim = "Simulation · " if self.ctl.demo else ""
-        ok_d = d in v.get("scan_color_8bit", {}).get("dpi", [])
+        ok_d = d in v.get("scan_color_8bit", {}).get("dpi", []) or (
+            d == 2820 and v.get("scan_2820dpi", {}).get("status") == "validated")
         failed = v.get("scan_2820dpi", {}).get("status") == "failed" and d == 2820
         self.dpi_badge.setText(sim + ("✔ Validé sur le matériel" if ok_d else
                                 ("✖ Échec constaté à cette résolution" if failed else "⚠ Non validé à cette résolution")))

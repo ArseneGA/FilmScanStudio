@@ -1,3 +1,6 @@
+import os
+os.environ.setdefault("FSS_WARMUP_S", "0")      # pas d'attente de mise en route pendant les tests
+os.environ.setdefault("FSS_FRAME_PAUSE", "0")   # pas de pause entre cadres pendant les tests
 import os, shutil, sys, tempfile
 from pathlib import Path
 import numpy as np, pytest, tifffile

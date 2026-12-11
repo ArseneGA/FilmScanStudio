@@ -40,6 +40,10 @@ def _worker_main(cmd_q, evt_q, cancel_evt, log_path):
             if not lock.acquire(timeout=5):
                 raise sane.ScannerError("LOCKED", "Un autre processus utilise déjà le scanner.")
             try:
+                if op in ("detect", "query", "scan"):
+                    w = sane.wait_warmup(on_state=lambda t: evt_q.put(("state", t)))
+                    if w:
+                        log(f"mise en route : attente de {w:.0f} s après l'allumage")
                 if op == "detect":
                     evt_q.put(("state", "Détection du scanner…"))
                     devs = sane.detect()

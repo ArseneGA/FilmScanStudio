@@ -116,6 +116,8 @@ for i in range(0, 101, 10):
     if cancelled:
         sys.stderr.write("scanimage: received signal 2\nscanimage: trying to stop scanner\n"); end(1)
     sys.stderr.write(f"Progress: {i}.0%\r"); sys.stderr.flush(); time.sleep(float(os.environ.get("FAKE_DELAY", "0.02")))
+    if mode == "stall" and i >= 30:          # transfert figé : plus aucune donnée, le processus ne rend pas la main
+        time.sleep(600)
 
 rng = np.random.default_rng(frame)
 ramp = np.linspace(0.05, 0.95, w)[None, :].repeat(h, 0)

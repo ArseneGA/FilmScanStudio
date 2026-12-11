@@ -250,3 +250,103 @@ def test_scan_errors_cover_then_io_error_no_auto_retry(qapp, tmp_path, monkeypat
         assert not ctl.needs_power_cycle
     finally:
         ctl.close()
+
+
+def test_cancel_never_interrupts_running_scan(qapp, tmp_path, monkeypatch, fake_prefix):
+    """Sur le vrai scanner, « Annuler » vide la file mais laisse le cadre en cours se terminer :
+    une commande interrompue bloque le scanner jusqu'à un cycle d'alimentation (constat du 11/12/2026)."""
+    ctl, lib = _controller_with_fake(qapp, monkeypatch, tmp_path, fake_prefix, "ok")
+    monkeypatch.setenv("FAKE_DELAY", "0.05")
+    try:
+        assert spin(qapp, lambda: ctl.info is not None and ctl.busy_op is None, 40)
+        signalled = []; monkeypatch.setattr(ctl.client, "cancel", lambda: signalled.append(1))
+        msgs = []; ctl.message.connect(lambda l, t: msgs.append((l, t)))
+        rid = lib.add_roll(lib.projects()[0]["id"])
+        job = lambda f: {"frame": f, "dpi": 300, "mode": "Color", "out_path": str(tmp_path / f"f{f}.tiff"), "roll_id": rid}
+        ctl.start_scan([job(1), job(2), job(3)])
+        assert ctl.busy_op == "scan"
+        ctl.cancel()
+        assert not signalled and not ctl.queue                      # aucun signal envoyé au processus
+        assert any("se termine" in t for _, t in msgs)
+        assert spin(qapp, lambda: ctl.busy_op is None, 60)
+        assert (tmp_path / "f1.tiff").exists()                      # le cadre en cours est allé au bout
+        assert not (tmp_path / "f2.tiff").exists() and not (tmp_path / "f3.tiff").exists()
+        assert len(lib.photos(rid)) == 1
+    finally:
+        ctl.close()
+
+
+def test_pause_between_frames_and_cancel_during_pause(qapp, tmp_path, monkeypatch, fake_prefix):
+    """Une pause sépare deux cadres (60 s à 2820 dpi, 30 s sinon) ; l'annuler n'envoie rien au scanner."""
+    from filmscan.ui.scan_panel import ScanController
+    monkeypatch.delenv("FSS_FRAME_PAUSE", raising=False)
+    assert ScanController.frame_pause_s(2820) == 60 and ScanController.frame_pause_s(600) == 30
+    monkeypatch.setenv("FSS_FRAME_PAUSE", "2")
+    ctl, lib = _controller_with_fake(qapp, monkeypatch, tmp_path, fake_prefix, "ok")
+    calls = tmp_path / "fake_state" / "calls.log"
+    try:
+        assert spin(qapp, lambda: ctl.info is not None and ctl.busy_op is None, 40)
+        rid = lib.add_roll(lib.projects()[0]["id"])
+        job = lambda f: {"frame": f, "dpi": 300, "mode": "Color", "out_path": str(tmp_path / f"p{f}.tiff"), "roll_id": rid}
+        ctl.start_scan([job(1), job(2)])
+        assert spin(qapp, lambda: ctl.busy_op == "pause", 60)
+        assert (tmp_path / "p1.tiff").exists() and ctl.state == "occupe"
+        assert spin(qapp, lambda: (tmp_path / "p2.tiff").exists() and ctl.busy_op is None, 60)   # reprise après la pause
+        ctl.start_scan([job(3), job(4)])
+        assert spin(qapp, lambda: ctl.busy_op == "pause", 60)
+        n = len(calls.read_text().splitlines())
+        ctl.cancel()
+        assert ctl.busy_op is None and ctl.state == "pret" and not ctl.queue
+        qapp.processEvents(); time.sleep(2.5); qapp.processEvents()
+        assert len(calls.read_text().splitlines()) == n and not (tmp_path / "p4.tiff").exists()
+    finally:
+        ctl.close()
+
+
+def test_stalled_transfer_is_detected_quickly(fake_prefix, tmp_path, monkeypatch):
+    """Transfert figé en cours de route (constaté 4 fois à 2820 dpi) : erreur STALLED en quelques secondes,
+    sans attendre les 180 s du pilote, et aucun fichier partiel conservé."""
+    from filmscan.driver import sane
+    monkeypatch.setenv("FAKE_MODE", "stall"); monkeypatch.setenv("FSS_STALL_S", "1")
+    t0 = time.time()
+    with pytest.raises(sane.ScannerError) as e:
+        sane.run_scan(sane.ScanRequest("avision:libusb:001:099", out_path=str(tmp_path / "s.tiff")))
+    assert e.value.code == "STALLED" and time.time() - t0 < 20
+    assert not (tmp_path / "s.tiff").exists() and not (tmp_path / "s.tiff.part").exists()
+
+
+def test_auto_resume_after_power_cycle(qapp, tmp_path, monkeypatch, fake_prefix):
+    """Après un blocage : rien n'est envoyé au scanner tant qu'il n'a pas été rallumé (numéro USB inchangé),
+    puis la numérisation reprend d'elle-même au cadre qui a échoué, suivie des cadres en attente."""
+    from filmscan.driver import sane
+    monkeypatch.setenv("FSS_STALL_S", "1"); monkeypatch.setenv("FSS_RESUME_DELAY", "0")
+    devnum = [7]; monkeypatch.setattr(sane, "usb_devnum", lambda *a, **k: devnum[0])
+    ctl, lib = _controller_with_fake(qapp, monkeypatch, tmp_path, fake_prefix, "ok")
+    mode_file = tmp_path / "fake_state" / "mode"; calls = tmp_path / "fake_state" / "calls.log"
+    try:
+        assert spin(qapp, lambda: ctl.info is not None and ctl.busy_op is None, 40)
+        msgs = []; ctl.message.connect(lambda l, t: msgs.append((l, t)))
+        rid = lib.add_roll(lib.projects()[0]["id"])
+        job = lambda f: {"frame": f, "dpi": 300, "mode": "Color", "out_path": str(tmp_path / f"r{f}.tiff"), "roll_id": rid}
+        mode_file.write_text("stall")
+        ctl.start_scan([job(4), job(5), job(6)])
+        assert spin(qapp, lambda: ctl.state == "erreur" and ctl.busy_op is None, 40)
+        assert [j["frame"] for j in ctl.resume_jobs] == [4, 5, 6] and ctl.needs_power_cycle and not ctl.queue
+        assert any("reprendra automatiquement" in t for _, t in msgs)
+        mode_file.write_text("ok")
+        n = len(calls.read_text().splitlines())
+        for _ in range(3):                                         # scanner pas encore rallumé : aucune commande
+            ctl._auto_reconnect()
+        qapp.processEvents(); time.sleep(0.5); qapp.processEvents()
+        assert len(calls.read_text().splitlines()) == n and ctl.resume_jobs
+        devnum[0] = 8                                              # l'utilisateur a éteint puis rallumé le scanner
+        ctl._auto_reconnect()
+        assert spin(qapp, lambda: all((tmp_path / f"r{f}.tiff").exists() for f in (4, 5, 6)) and ctl.busy_op is None, 90)
+        assert not ctl.resume_jobs and not ctl.needs_power_cycle and ctl.state == "pret"
+        assert sorted(p["frame"] for p in lib.photos(rid)) == [4, 5, 6]
+        ctl.start_scan([job(1)]); mode_file.write_text("stall")    # « Annuler » abandonne aussi la reprise
+        assert spin(qapp, lambda: ctl.state == "erreur", 40) and ctl.resume_jobs
+        ctl.cancel()
+        assert not ctl.resume_jobs
+    finally:
+        ctl.close()

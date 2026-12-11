@@ -45,8 +45,28 @@ Base : SANE 1.4.0 (backend `avision`), build isolé, rien n'est installé dans l
 - Hypothèse non vérifiée : la table de 4096 octets serait 2048 entrées de 16 bits
   (voir docs/validation/HYPOTHESE-12BITS.md). À valider avec l'utilisateur avant tout test.
 
+## Constats du 11/12/2026 après-midi
+- **Étalonnage à l'ouverture** : après l'allumage, le scanner annonce `MUST_DO_CALIBRATION` et le pilote lit
+  249 300 octets de données de noir puis de blanc. Le code d'origine attendait 30 s puis renvoyait la commande
+  (« No data arrived »), ce qui finissait en erreur et bloquait le scanner. Délai de lecture porté à 180 s,
+  sans renvoi (patch 0003). Un essai réussi depuis ; preuve incomplète (les données étaient arrivées vite).
+- **Blocages en plein transfert à 2820 dpi** : cause inconnue. Le scanner cesse d'accepter READ alors que
+  l'hôte lit régulièrement (un bloc toutes les 88 ms). 4 blocages sur 18 scans lancés par l'application,
+  aucun sur 15 lancés par script. La pause entre cadres ne les empêche pas.
+- Après un blocage, un cycle d'alimentation suffit, porte-film laissé en place.
+- Une commande interrompue (processus tué, annulation) bloque le scanner : ne jamais couper scanimage.
+- Des déconnexions USB spontanées ont été vues une fois, sur un autre port USB ; non expliquées.
+
+## Comportement de l'application (depuis le 11/12/2026)
+- « Annuler » ne coupe jamais la commande en cours : le cadre se termine, la file est vidée.
+- Pause entre deux cadres : 60 s à partir de 1200 dpi, 30 s en dessous.
+- Transfert sans progression pendant 30 s : erreur `STALLED`, puis reprise automatique des cadres restants
+  dès que le scanner a été rallumé (détecté par sysfs, sans commande envoyée).
+- Aucune commande dans les 90 s qui suivent l'allumage (attente affichée).
+
 ## Reste à faire
-1. Répétabilité sur une image réelle (le cadre 1 était vide lors de la série de stabilité).
+1. Cause des blocages en plein transfert à 2820 dpi ; valider la reprise automatique sur le matériel.
+1b. Répétabilité sur une image réelle (le cadre 1 était vide lors de la série de stabilité).
 2. Profondeur réelle > 8 bits.
 3. Fonctions jamais testées : exposition matérielle, multi-échantillonnage, infrarouge, éjection.
 

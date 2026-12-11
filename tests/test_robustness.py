@@ -166,3 +166,19 @@ def test_tiffcheck_geometry_nominal():
     assert tiffcheck.verdict(r, tiffcheck.Expectation(nominal_width=w, nominal_height=h))[0]
     r.width = 500
     assert not tiffcheck.verdict(r, tiffcheck.Expectation(nominal_width=w, nominal_height=h))[0]
+
+
+def test_warmup_wait_after_power_on(monkeypatch):
+    """Aucune commande dans les 90 s qui suivent l'allumage : interrogé trop tôt, le scanner se bloque."""
+    monkeypatch.delenv("FSS_WARMUP_S", raising=False)
+    assert sane.warmup_s() == 90
+    monkeypatch.setenv("FSS_WARMUP_S", "3")
+    up = [1.0]; t0 = time.time()
+    monkeypatch.setattr(sane, "usb_connected_s", lambda *a, **k: up[0] + (time.time() - t0))
+    notes = []
+    waited = sane.wait_warmup(on_state=notes.append)
+    assert 1.5 <= waited <= 3.5 and notes and "mise en route" in notes[0]
+    up[0] = 500.0
+    assert sane.wait_warmup() == 0                              # scanner allumé depuis longtemps : pas d'attente
+    monkeypatch.setattr(sane, "usb_connected_s", lambda *a, **k: None)
+    assert sane.wait_warmup() == 0                              # scanner absent : pas de blocage
