@@ -283,7 +283,7 @@ class Runner:
             to.verdict, to.reasons = "FAIL", ["--help sans réponse"]
             self.results.append(to)
             raise Abort("lecture des options sans réponse (processus tué)", INTERVENTION_IO)
-        if "All options specific to device" not in out:
+        if "options specific to device" not in out.lower():
             e = sane.classify_error(err)
             to.verdict, to.reasons = "FAIL", [f"{e.code} : {e.detail or e.message}"]
             self.results.append(to)

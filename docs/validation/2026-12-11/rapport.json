@@ -1,0 +1,307 @@
+{
+ "started": "2026-12-11T09:42:11",
+ "aborted": {
+  "reason": "erreur scanner pendant « 2820 dpi cadre 3 » (IO_ERROR)",
+  "intervention": "Éteindre le scanner (interrupteur), attendre 10 secondes, le rallumer, attendre la fin du chargement du porte-film (le moteur s'arrête, environ 1 minute). Si l'erreur persiste : éteindre, retirer le porte-film, le réinsérer jusqu'à la butée, refermer le volet, rallumer."
+ },
+ "results": [
+  {
+   "step": "a",
+   "name": "Détection (scanimage -L)",
+   "verdict": "PASS",
+   "measures": {
+    "usb_sysfs": {
+     "present": true,
+     "node": "/dev/bus/usb/001/006",
+     "rw_access": true
+    },
+    "device": "avision:libusb:001:006",
+    "attente_s": 3
+   },
+   "reasons": [],
+   "duration_s": 3.05727219581604,
+   "files": []
+  },
+  {
+   "step": "a",
+   "name": "Lecture des options et du porte-film (--help)",
+   "verdict": "PASS",
+   "measures": {
+    "asic": 3,
+    "modes": [
+     "Color",
+     "12bit Color"
+    ],
+    "dpi": [
+     100,
+     2820
+    ],
+    "cadres": 6,
+    "porte_film": "Film holder (35mm)",
+    "cadres_annonces": 6,
+    "firmware": "1.23",
+    "fabricant": "MINOLTA",
+    "exposition": [
+     0,
+     1000
+    ],
+    "multi_echantillonnage": true,
+    "infrarouge": true
+   },
+   "reasons": [],
+   "duration_s": 20.323473930358887,
+   "files": []
+  },
+  {
+   "step": "b",
+   "name": "600 dpi cadre 1",
+   "verdict": "PASS",
+   "measures": {
+    "duree_s": 40.5,
+    "fichier": "01_b_f1_600dpi_Color.tiff",
+    "taille_annoncee": "564x850, 24 bits/pixel",
+    "octets_lus": 1438200,
+    "table_gamma_octets": "4096 (table 4096)",
+    "taille_nominale": "567x850",
+    "dimensions": "564x850x3",
+    "conteneur_bits": 8,
+    "bits_effectifs": 8,
+    "niveaux_par_canal": [
+     189,
+     200,
+     177
+    ],
+    "log2_niveaux": 7.64,
+    "part_multiples_16": 0.0886,
+    "saturation": 0.02223,
+    "saturation_haute_par_canal": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "lignes_nulles": 0,
+    "lignes_constantes": 0,
+    "lignes_dupliquees": 0,
+    "bloc_final_nul": 0,
+    "taille_octets": 1438440
+   },
+   "reasons": [],
+   "duration_s": 40.536489963531494,
+   "files": [
+    "01_b_f1_600dpi_Color.tiff"
+   ]
+  },
+  {
+   "step": "b",
+   "name": "600 dpi cadre 2",
+   "verdict": "PASS",
+   "measures": {
+    "duree_s": 43.5,
+    "fichier": "02_b_f2_600dpi_Color.tiff",
+    "taille_annoncee": "564x850, 24 bits/pixel",
+    "octets_lus": 1438200,
+    "table_gamma_octets": "4096 (table 4096)",
+    "taille_nominale": "567x850",
+    "dimensions": "564x850x3",
+    "conteneur_bits": 8,
+    "bits_effectifs": 8,
+    "niveaux_par_canal": [
+     122,
+     130,
+     121
+    ],
+    "log2_niveaux": 7.02,
+    "part_multiples_16": 0.1497,
+    "saturation": 0.13206,
+    "saturation_haute_par_canal": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "lignes_nulles": 0,
+    "lignes_constantes": 0,
+    "lignes_dupliquees": 0,
+    "bloc_final_nul": 0,
+    "taille_octets": 1438440
+   },
+   "reasons": [],
+   "duration_s": 43.50600600242615,
+   "files": [
+    "02_b_f2_600dpi_Color.tiff"
+   ]
+  },
+  {
+   "step": "b",
+   "name": "600 dpi cadre 3",
+   "verdict": "PASS",
+   "measures": {
+    "duree_s": 43.3,
+    "fichier": "03_b_f3_600dpi_Color.tiff",
+    "taille_annoncee": "564x850, 24 bits/pixel",
+    "octets_lus": 1438200,
+    "table_gamma_octets": "4096 (table 4096)",
+    "taille_nominale": "567x850",
+    "dimensions": "564x850x3",
+    "conteneur_bits": 8,
+    "bits_effectifs": 8,
+    "niveaux_par_canal": [
+     123,
+     134,
+     124
+    ],
+    "log2_niveaux": 7.07,
+    "part_multiples_16": 0.0413,
+    "saturation": 0.00517,
+    "saturation_haute_par_canal": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "lignes_nulles": 0,
+    "lignes_constantes": 0,
+    "lignes_dupliquees": 0,
+    "bloc_final_nul": 0,
+    "taille_octets": 1438440
+   },
+   "reasons": [],
+   "duration_s": 43.325756311416626,
+   "files": [
+    "03_b_f3_600dpi_Color.tiff"
+   ]
+  },
+  {
+   "step": "b",
+   "name": "600 dpi cadre 4",
+   "verdict": "PASS",
+   "measures": {
+    "duree_s": 43.5,
+    "fichier": "04_b_f4_600dpi_Color.tiff",
+    "taille_annoncee": "564x850, 24 bits/pixel",
+    "octets_lus": 1438200,
+    "table_gamma_octets": "4096 (table 4096)",
+    "taille_nominale": "567x850",
+    "dimensions": "564x850x3",
+    "conteneur_bits": 8,
+    "bits_effectifs": 8,
+    "niveaux_par_canal": [
+     116,
+     124,
+     116
+    ],
+    "log2_niveaux": 6.95,
+    "part_multiples_16": 0.0667,
+    "saturation": 0.00413,
+    "saturation_haute_par_canal": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "lignes_nulles": 0,
+    "lignes_constantes": 0,
+    "lignes_dupliquees": 0,
+    "bloc_final_nul": 0,
+    "taille_octets": 1438440
+   },
+   "reasons": [],
+   "duration_s": 43.476238489151,
+   "files": [
+    "04_b_f4_600dpi_Color.tiff"
+   ]
+  },
+  {
+   "step": "b",
+   "name": "600 dpi cadre 5",
+   "verdict": "PASS",
+   "measures": {
+    "duree_s": 43.5,
+    "fichier": "05_b_f5_600dpi_Color.tiff",
+    "taille_annoncee": "564x850, 24 bits/pixel",
+    "octets_lus": 1438200,
+    "table_gamma_octets": "4096 (table 4096)",
+    "taille_nominale": "567x850",
+    "dimensions": "564x850x3",
+    "conteneur_bits": 8,
+    "bits_effectifs": 8,
+    "niveaux_par_canal": [
+     127,
+     137,
+     127
+    ],
+    "log2_niveaux": 7.1,
+    "part_multiples_16": 0.045,
+    "saturation": 0.00539,
+    "saturation_haute_par_canal": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "lignes_nulles": 0,
+    "lignes_constantes": 0,
+    "lignes_dupliquees": 0,
+    "bloc_final_nul": 0,
+    "taille_octets": 1438440
+   },
+   "reasons": [],
+   "duration_s": 43.47603678703308,
+   "files": [
+    "05_b_f5_600dpi_Color.tiff"
+   ]
+  },
+  {
+   "step": "b",
+   "name": "600 dpi cadre 6",
+   "verdict": "PASS",
+   "measures": {
+    "duree_s": 43.4,
+    "fichier": "06_b_f6_600dpi_Color.tiff",
+    "taille_annoncee": "564x850, 24 bits/pixel",
+    "octets_lus": 1438200,
+    "table_gamma_octets": "4096 (table 4096)",
+    "taille_nominale": "567x850",
+    "dimensions": "564x850x3",
+    "conteneur_bits": 8,
+    "bits_effectifs": 8,
+    "niveaux_par_canal": [
+     127,
+     137,
+     127
+    ],
+    "log2_niveaux": 7.1,
+    "part_multiples_16": 0.0456,
+    "saturation": 0.00487,
+    "saturation_haute_par_canal": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "lignes_nulles": 0,
+    "lignes_constantes": 0,
+    "lignes_dupliquees": 0,
+    "bloc_final_nul": 0,
+    "taille_octets": 1438440
+   },
+   "reasons": [],
+   "duration_s": 43.39746451377869,
+   "files": [
+    "06_b_f6_600dpi_Color.tiff"
+   ]
+  },
+  {
+   "step": "c",
+   "name": "2820 dpi cadre 3",
+   "verdict": "FAIL",
+   "measures": {
+    "duree_s": 63.0,
+    "fichier": "07_c_f3_2820dpi_Color.tiff",
+    "octets_recus": 64176
+   },
+   "reasons": [
+    "scanimage code 9 : IO_ERROR — scanimage: sane_read: Error during device I/O"
+   ],
+   "duration_s": 63.006115436553955,
+   "files": [
+    "07_c_f3_2820dpi_Color.echec.bin"
+   ]
+  }
+ ]
+}

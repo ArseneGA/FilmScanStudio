@@ -1,0 +1,26 @@
+{
+ "started": "2026-12-10T20:55:13",
+ "aborted": {
+  "reason": "scanner muet : aucune réponse après 352 s (détection initiale ; le chargement du porte-film peut durer ~1 min)",
+  "intervention": "Le scanner est visible sur le bus USB mais muet. Éteindre le scanner (interrupteur), attendre 10 secondes, le rallumer, attendre la fin du chargement du porte-film (le moteur s'arrête, environ 1 minute). Si l'erreur persiste : éteindre, retirer le porte-film, le réinsérer jusqu'à la butée, refermer le volet, rallumer."
+ },
+ "results": [
+  {
+   "step": "a",
+   "name": "Détection (scanimage -L)",
+   "verdict": "FAIL",
+   "measures": {
+    "usb_sysfs": {
+     "present": true,
+     "node": "/dev/bus/usb/001/015",
+     "rw_access": true
+    }
+   },
+   "reasons": [
+    "scanner muet : aucune réponse après 352 s (détection initiale ; le chargement du porte-film peut durer ~1 min)"
+   ],
+   "duration_s": 352.31559681892395,
+   "files": []
+  }
+ ]
+}

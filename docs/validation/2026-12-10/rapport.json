@@ -1,0 +1,37 @@
+{
+ "started": "2026-12-10T20:48:49",
+ "aborted": {
+  "reason": "lecture des options impossible (UNKNOWN)",
+  "intervention": "Éteindre le scanner (interrupteur), attendre 10 secondes, le rallumer, attendre la fin du chargement du porte-film (le moteur s'arrête, environ 1 minute). Si l'erreur persiste : éteindre, retirer le porte-film, le réinsérer jusqu'à la butée, refermer le volet, rallumer."
+ },
+ "results": [
+  {
+   "step": "a",
+   "name": "Détection (scanimage -L)",
+   "verdict": "PASS",
+   "measures": {
+    "usb_sysfs": {
+     "present": true,
+     "node": "/dev/bus/usb/001/015",
+     "rw_access": true
+    },
+    "device": "avision:libusb:001:015",
+    "attente_s": 3
+   },
+   "reasons": [],
+   "duration_s": 3.066988229751587,
+   "files": []
+  },
+  {
+   "step": "a",
+   "name": "Lecture des options et du porte-film (--help)",
+   "verdict": "FAIL",
+   "measures": {},
+   "reasons": [
+    "UNKNOWN : [20:49:17.343641] [avision] sane_close: | [20:49:17.343717] [avision] sane_exit:"
+   ],
+   "duration_s": 0.0,
+   "files": []
+  }
+ ]
+}

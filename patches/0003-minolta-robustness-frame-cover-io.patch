@@ -15,10 +15,18 @@
      int write_timeout = STD_TIMEOUT;
      int read_timeout = STD_TIMEOUT;
      int status_timeout = STD_STATUS_TIMEOUT;
-@@ -2553,12 +2561,24 @@
+@@ -2553,12 +2561,32 @@
          break;
      }
  
++    /* Minolta: while the holder moves to another frame and the carriage
++     * positions itself (worst at 2820 dpi) the scanner does not accept a
++     * READ or SCAN command for well over 30 s. Waiting is harmless: these
++     * commands carry no data. */
++    if (av_con->fail_fast && src_size == 0 &&
++        (m_cmd[0] == AVISION_SCSI_READ || m_cmd[0] == AVISION_SCSI_SCAN))
++      write_timeout = 180000;
++
 +    if (av_con->fail_fast && src_size > 0) {
 +      /* Data downloads (gamma table...) are accepted within milliseconds. When
 +       * the scanner is wedged they must fail quickly instead of blocking 60 s.
@@ -40,7 +48,7 @@
        return SANE_STATUS_IO_ERROR;
      }
  
-@@ -2578,6 +2598,11 @@
+@@ -2578,6 +2606,11 @@
  	status = avision_usb_status (av_con, 1, 500);
  	if (status != SANE_STATUS_GOOD) {
  	  DBG (3, "=== Got error %d trying to read status. ===\n", status);
@@ -52,7 +60,7 @@
  	  return SANE_STATUS_IO_ERROR;
  	}
  	else
-@@ -2643,11 +2668,15 @@
+@@ -2643,11 +2676,15 @@
      /* The Scan Dual II may still be busy after a film-holder read.
       * Only this opt-in command path receives a bounded delay.
       * Preserve the normal retry budget for other I/O errors. */
@@ -71,7 +79,7 @@
        usleep (100000);
        goto write_usb_cmd;
      }
-@@ -3328,6 +3357,7 @@
+@@ -3328,6 +3365,7 @@
  {
    SANE_Status status;
    int try;
@@ -79,7 +87,7 @@
  
    for (try = 0; try < 10; ++ try)
      {
-@@ -3336,6 +3366,17 @@
+@@ -3336,6 +3374,17 @@
  			    0, 0, 0, 0);
        sleep ((unsigned int) delay);
  
@@ -97,7 +105,7 @@
        switch (status)
  	{
  	default:
-@@ -4218,11 +4259,20 @@
+@@ -4218,11 +4267,20 @@
    dev->frame_range.min = 1;
    dev->frame_range.quant = 1;
  
@@ -119,7 +127,15 @@
    return SANE_STATUS_GOOD;
  }
  
-@@ -7699,6 +7749,7 @@
+@@ -4365,6 +4423,7 @@
+       return SANE_STATUS_GOOD;
+     }
+ 
++  memset (&av_con, 0, sizeof (av_con)); /* fail_fast / io_dead must start cleared */
+   av_con.connection_type = con_type;
+   if (av_con.connection_type == AV_USB)
+     av_con.usb_status = AVISION_USB_UNTESTED_STATUS;
+@@ -7699,6 +7758,7 @@
        if (status != SANE_STATUS_GOOD) {
  	DBG (1, "reader_process: reserve_unit failed: %s\n",
  	     sane_strstatus (status));
@@ -127,7 +143,7 @@
  	return status;
        }
  
-@@ -7710,6 +7761,7 @@
+@@ -7710,6 +7770,7 @@
  	if (status != SANE_STATUS_GOOD) {
  	  DBG (1, "reader_process: start_scan failed: %s\n",
  	       sane_strstatus (status));
@@ -135,7 +151,7 @@
  	  return status;
  	}
        }
-@@ -7720,6 +7772,7 @@
+@@ -7720,6 +7781,7 @@
  	if (status != SANE_STATUS_GOOD) {
  	  DBG (1, "reader_process: send_acceleration_table failed: %s\n",
  	       sane_strstatus (status));
@@ -143,7 +159,7 @@
  	  return status;
  	}
        }
-@@ -8764,6 +8817,10 @@
+@@ -8764,6 +8826,10 @@
    s->av_con.usb_status = dev->connection.usb_status;
    s->av_con.scsi_fd = -1;
    s->av_con.usb_dn = -1;
@@ -154,7 +170,7 @@
  
    sanei_thread_initialize (s->reader_pid);
    s->read_fds = -1;
-@@ -9040,8 +9097,18 @@
+@@ -9040,8 +9106,18 @@
  
  	case OPT_FRAME:
  	  status = get_frame_info (s);

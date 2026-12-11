@@ -238,7 +238,7 @@ def query(device: str, timeout: float = 90.0) -> DeviceInfo:
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise ScannerError("TIMEOUT", TIMEOUT_MSG, "scanimage --help sans réponse")
-    if "All options specific to device" not in r.stdout:
+    if "options specific to device" not in r.stdout.lower():
         raise classify_error(r.stderr)
     info = DeviceInfo(name=device)
     info.caps = parse_options(r.stdout)

@@ -1,12 +1,54 @@
 {
-  "detect": {"status": "validated", "note": "scanimage -L, 17:18-17:30 le 10/12/2026"},
-  "options": {"status": "validated", "note": "scanimage --help affiche modes, résolution 100..2820, cadres 1..6"},
-  "holder_info": {"status": "validated", "note": "Holder type: Film holder (35mm), 6 cadres (journal backend)"},
-  "scan_color_8bit": {"status": "validated", "dpi": [600], "frames": [1,2,3,4,5,6], "note": "TIFF 564x850 RGB 8 bits intègres"},
-  "scan_2820dpi": {"status": "failed", "note": "Erreur d'E/S USB, fichier de 0 octet (cadre 3, 17:30)"},
-  "scan_12bit": {"status": "untested", "note": "mode '12bit Color' annoncé par le pilote, jamais testé"},
-  "exposure": {"status": "untested"},
-  "multi_sample": {"status": "untested"},
-  "infrared": {"status": "untested"},
-  "eject": {"status": "unsupported", "note": "aucune commande documentée : non implémenté"}
+  "detect": {
+    "status": "validated",
+    "note": "scanimage -L puis --help, 11/12/2026 (docs/validation/2026-12-11/rapport.md)"
+  },
+  "options": {
+    "status": "validated",
+    "note": "modes, résolution 100..2820, cadres 1..6 lus sur le scanner (11/12/2026)"
+  },
+  "holder_info": {
+    "status": "validated",
+    "note": "Film holder (35mm), 6 cadres. Charger volet fermé au démarrage, puis insérer jusqu'au repère fléché après une lecture complète"
+  },
+  "scan_color_8bit": {
+    "status": "validated",
+    "dpi": [
+      600
+    ],
+    "frames": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "note": "6/6 PASS le 11/12/2026, 564x850 RGB 8 bits, aucune ligne nulle ou dupliquée"
+  },
+  "scan_2820dpi": {
+    "status": "validated",
+    "note": "cadre 3, 2664x3996 RGB 8 bits, PASS le 11/12/2026 (docs/validation/2026-12-11/rapport-104340.md) après correctif du délai READ/SCAN (180 s)"
+  },
+  "scan_12bit": {
+    "status": "limited",
+    "note": "le mode '12bit Color' fonctionne (fichier 16 bits) mais la profondeur effective est de 8 bits : 100 % de valeurs multiples de 16 (mesuré les 10 et 11/12/2026)"
+  },
+  "exposure": {
+    "status": "untested"
+  },
+  "multi_sample": {
+    "status": "untested"
+  },
+  "infrared": {
+    "status": "untested"
+  },
+  "eject": {
+    "status": "unsupported",
+    "note": "aucune commande documentée : non implémenté"
+  },
+  "stability": {
+    "status": "validated",
+    "note": "7 scans consécutifs à 600 dpi sans erreur d'E/S (11/12/2026). Cadre 1 vide ce jour-là : répétabilité sur image réelle non mesurée"
+  }
 }

@@ -1,5 +1,5 @@
 
-All options specific to device `avision:libusb:001:011':
+Options specific to device `avision:libusb:001:011':
   Scan mode:
     --mode Color|12bit Color [Color]
         Selects the scan mode (e.g., lineart, monochrome, or color).
